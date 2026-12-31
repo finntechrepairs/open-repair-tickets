@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.0.1';
+const ORT_VERSION = '1.0.2';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -150,7 +150,11 @@ function ort_url(string $path = ''): string {
 }
 /** A code only this installation can make. */
 function ort_sign(string $what): string {
-    return hash_hmac('sha256', $what, setting('secret'));
+    $secret = setting('secret');
+    if (strlen($secret) < 32) {
+        throw new RuntimeException('settings.json has lost its secret'); // never sign with an empty one
+    }
+    return hash_hmac('sha256', $what, $secret);
 }
 
 /* ---- money: always whole pennies or cents, never decimals ---------------- */
@@ -193,7 +197,9 @@ function line($v, int $max): string {
 }
 function email($v): string {
     $v = is_string($v) ? trim($v) : '';
-    return strlen($v) <= 254 && filter_var($v, FILTER_VALIDATE_EMAIL) ? $v : '';
+    // Plain addresses only. PHP's own check also passes a quoted kind that can hide line
+    // breaks, and those would reach the mail server as commands of the sender's choosing.
+    return strlen($v) <= 254 && !preg_match('/[\s"\\\\<>\x00-\x1f\x7f]/', $v) && filter_var($v, FILTER_VALIDATE_EMAIL) ? $v : '';
 }
 function web_address($v): string {
     $v = is_string($v) ? trim($v) : '';

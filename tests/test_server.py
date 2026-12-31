@@ -127,12 +127,12 @@ check(
     and m['subject'] == 'Test email from ' + good['shop'],
     dict(m['head']),
 )
-S(mail_host='127.0.0.1')
+S(mail_host='127.0.0.1', now='correct horse')
 r = me.ask('mail_test', {})
 check('a certificate for another name is refused, nothing sent', r[0] == 502 and len(mails()) == 1, r)
-S(mail_secure='none', mail_host='mail.example.com')
+S(mail_secure='none', mail_host='mail.example.com', now='correct horse')
 check('password never sent unencrypted', me.ask('mail_test', {})[0] == 502)
-S(mail_secure='starttls', mail_host='localhost')
+S(mail_secure='starttls', mail_host='localhost', now='correct horse')
 S(mail_from='', mail_pass='')
 check('empty password box keeps the saved one', me.ask('mail_test', {})[0] == 200)
 
@@ -562,10 +562,10 @@ for w, key, why in [
     ('test', fake_key('rk', 'test', 'unknownunknownunkn'), 'does not recognise'),
     ('test', fake_key('rk', 'test', 'nochargesnocharges'), 'Charges: Read'),
 ]:
-    r = A('pay_key', which=w, key=key)
+    r = A('pay_key', which=w, key=key, now='brand new pass')
     check(f'key refused: {key[:16]} as {w}', r[0] == 409 and why in r[1]['error'] and key not in json.dumps(r), r)
 check('live needs a key', A('pay_mode', mode='live')[0] == 409)
-r = A('pay_key', which='test', key=' ' + fake_key('rk', 'test', 'goodgoodgoodgood') + '\n')
+r = A('pay_key', now='brand new pass', which='test', key=' ' + fake_key('rk', 'test', 'goodgoodgoodgood') + '\n')
 d = fakes()
 H = list(d['hooks'].values())
 check(
@@ -577,9 +577,9 @@ check(
     'goodgood' not in json.dumps(r) and H[0]['secret'] not in json.dumps(r) and 'goodgood' not in json.dumps(A('settings')),
 )
 check('checking made nothing', not d['customers'] and not d['invoices'])
-S(url=BASE + '/moved')
+S(url=BASE + '/moved', now='brand new pass')
 check('moving the site is noticed', A('settings')[1]['stripe']['test']['moved'])
-S(url=BASE)
+S(url=BASE, now='brand new pass')
 check('and put right', not A('settings')[1]['stripe']['test']['moved'])
 # --- the fee
 check('no fee set, no fee asked', A('pay_ask', id=t, kind='fee', pid=pid())[0] == 409)
@@ -772,7 +772,7 @@ check('marked as paid by hand in Stripe', A('pay_list', id=t9)[1]['items'][0]['s
 cu = Browser('/')
 opened(cu, t6, 'd@example.com')
 check('customers never see tests', cu.ask('me')[1]['view']['payments'] == [])
-A('pay_key', which='live', key=fake_key('rk', 'live', 'goodgoodgoodgood'))
+A('pay_key', now='brand new pass', which='live', key=fake_key('rk', 'live', 'goodgoodgoodgood'))
 check('saving a live key does not switch it on', A('settings')[1]['stripe']['mode'] == 'test')
 A('pay_mode', mode='live')
 check('tests vanish once live', A('pay_list', id=t6)[1]['items'] == [])

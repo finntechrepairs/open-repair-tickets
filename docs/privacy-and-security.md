@@ -16,7 +16,7 @@ Everything is in the data folder on your own hosting. Nothing is sent to the peo
 | Stripe keys | `stripe.json` | Until you remove them |
 | Counts of recent attempts, with visitors' addresses turned into codes | `limits/` | Up to about a day after they are needed |
 
-Two cookies are used, and both are needed for the app to work. `ort_staff` keeps staff logged in. `ort_repair` lets a customer see their repair for an hour.
+Three cookies are used, and all are needed for the app to work. `ort_staff` keeps staff logged in, and `ort_known` remembers that a browser has logged in before. `ort_repair` lets a customer see their repair for an hour.
 
 Photos keep any hidden details the phone saved in them, which can include where they were taken.
 
@@ -46,7 +46,7 @@ To restore, put the folder back and make sure `config.php` has its path. If the 
 
 - The data folder must be outside your website, and can only be opened by the web server's own user.
 - Passwords are stored as hashes. Two-step login is available, and each code works once.
-- Logins end after two weeks away, and after three months in any case. Adding people and changing two-step login need a password.
+- Logins end after two weeks away, and after three months in any case. Adding people, changing two-step login, Stripe keys and where emails go all need a password.
 - Logins, repair lookups, uploads and requests are limited. After too many attempts the visitor has to wait.
 - Customers need both the repair number and the email address. A wrong guess never says which part was wrong.
 - Uploads are checked by what is in them, stored under made-up names, and never run.

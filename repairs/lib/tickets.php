@@ -260,7 +260,8 @@ final class Tickets {
             'stored' => $stored,
             'mime' => $mime,
             'size' => (int) $up['size'],
-            'thumb' => self::thumb($dest, $mime),
+            // One at a time, so several big photos at once cannot use up the server's memory.
+            'thumb' => $this->files->locked('thumbnail', fn() => self::thumb($dest, $mime)),
             'from' => $from,
             'added' => time(),
         ];
@@ -297,7 +298,7 @@ final class Tickets {
         // A photo needs about five bytes a pixel once opened. Never let a huge one use up the memory.
         $limit = ini_get('memory_limit');
         $bytes = (int) $limit * (['k' => 1024, 'm' => 1048576, 'g' => 1073741824][strtolower(substr($limit, -1))] ?? 1);
-        if ($w < 1 || $h < 1 || $w * $h > 60e6 || ($bytes > 0 && $w * $h * 5 > $bytes - memory_get_usage() - 8e6)) {
+        if ($w < 1 || $h < 1 || $w * $h > 40e6 || ($bytes > 0 && $w * $h * 5 > $bytes - memory_get_usage() - 8e6)) {
             return false;
         }
         $img = @$open($path);

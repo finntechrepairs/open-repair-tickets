@@ -7,6 +7,9 @@ const Settings = (function () {
 
   /** A group of settings that is saved together. */
   function group(title, fields, before = [], after = []) {
+    // Some changes need your password. The server says which, and the box for it appears then.
+    const now = field("Your password, to make this change", "", { type: "password", autocomplete: "current-password" });
+    now.hidden = true;
     const save = button(
       "Save",
       () =>
@@ -15,9 +18,17 @@ const Settings = (function () {
           for (const [k, f] of Object.entries(fields)) {
             const b = f.box;
             out[k] = b.type === "checkbox" ? b.checked : b.value;
-            if (b.type === "password") b.value = "";
           }
-          d = await ask("settings_save", out);
+          if (!now.hidden) out.now = now.box.value;
+          try {
+            d = await ask("settings_save", out);
+          } catch (e) {
+            if (e.kind === "confirm") {
+              now.hidden = false;
+              now.box.focus();
+            }
+            throw e;
+          }
           Object.assign(BOOT, d.boot);
           $(".top h1 span").textContent = BOOT.shop;
           toast("Saved");
@@ -26,7 +37,7 @@ const Settings = (function () {
         }),
       "primary",
     );
-    return box(title, ...before, ...Object.values(fields), save, ...after);
+    return box(title, ...before, ...Object.values(fields), now, save, ...after);
   }
   const tick = (label, on, help) => {
     const b = h("input", { type: "checkbox", checked: on }),
@@ -353,6 +364,7 @@ const Settings = (function () {
         ),
       );
     const key = secret("Starts with rk_" + w + "_", false),
+      now = field("Your password", "", { type: "password", autocomplete: "current-password" }),
       err = h("p", { class: "error", role: "alert" }),
       go = h("button", { class: "btn" }, "Check and save");
     return h(
@@ -363,7 +375,7 @@ const Settings = (function () {
           go.disabled = true;
           err.textContent = "Checking with Stripe…";
           try {
-            d = await ask("pay_key", { which: w, key: key.box.value });
+            d = await ask("pay_key", { which: w, key: key.box.value, now: now.box.value });
             toast("Key saved");
             draw();
           } catch (x) {
@@ -373,7 +385,7 @@ const Settings = (function () {
           }
         },
       },
-      box(title, key, go, err),
+      box(title, key, now, go, err),
     );
   }
 

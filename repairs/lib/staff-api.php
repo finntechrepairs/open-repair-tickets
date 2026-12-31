@@ -501,7 +501,7 @@ function staff_api(string $api): void {
         reply(owner_settings($pay));
     }
     if ($api === 'settings_save') {
-        save_settings($in);
+        save_settings($in, $by);
         reply(owner_settings($pay) + ['boot' => staff_boot($me)]);
     }
     if ($api === 'mail_test') {
@@ -536,6 +536,7 @@ function staff_api(string $api): void {
     }
     $which = in_array($in['which'] ?? '', ['test', 'live'], true) ? $in['which'] : '';
     if ($api === 'pay_key' && $which) {
+        Auth::confirm($by, $in['now'] ?? ''); // a different key would send customers' payments to somebody else
         $pay->saveKey($which, trim((string) ($in['key'] ?? '')));
         reply(owner_settings($pay));
     }
@@ -574,7 +575,7 @@ function owner_settings(Payments $pay): array {
 }
 
 /** Check and keep changed settings. Anything not mentioned stays as it is. */
-function save_settings(array $in): void {
+function save_settings(array $in, string $by): void {
     $n = [];
     foreach (
         ['shop_name' => 80, 'fee_label' => 60, 'mail_host' => 200, 'mail_user' => 200, 'turnstile_site' => 100]
@@ -694,6 +695,13 @@ function save_settings(array $in): void {
         foreach (Tickets::STAGES as $k => $was) {
             $n['labels'][$k] = line($in['labels'][$k] ?? '', 30) ?: $was;
         }
+    }
+    // Changes that would outlast a borrowed login need the password: where emails link to, where
+    // alerts go, and sending the saved email password to a different server.
+    $moved = array_filter(['url', 'shop_email'], fn($k) => isset($n[$k]) && $n[$k] !== setting($k));
+    $host = isset($n['mail_host']) && $n['mail_host'] !== setting('mail_host') && setting('mail_pass') !== '';
+    if ($moved || ($host && !isset($n['mail_pass']))) {
+        Auth::confirm($by, $in['now'] ?? '');
     }
     ort_files()->change('settings.json', function (&$s) use ($n) {
         $s = $n + $s;

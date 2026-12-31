@@ -85,6 +85,7 @@ function check_turnstile($token, string $action): void {
  */
 final class Auth {
     const COOKIE = 'ort_staff',
+        KNOWN = 'ort_known',
         IDLE = 14 * 86400, // logged out after two weeks away
         LONGEST = 90 * 86400, // and every three months in any case
         MIN = 10;
@@ -127,7 +128,10 @@ final class Auth {
     }
     /** For changes that could let somebody keep a login they borrowed: being logged in is not enough. */
     public static function confirm(string $name, $pass): void {
-        limit('my-password', $name, 20, 3600);
+        if (!is_string($pass) || $pass === '') {
+            throw new UserError('Type your password to do that.', 403, 'confirm');
+        }
+        limit('my-password', $name, 60, 3600);
         if (!is_string($pass) || !password_verify(substr($pass, 0, 72), self::users()[$name]['hash'] ?? '')) {
             throw new UserError('Your current password is not right.', 403);
         }
@@ -136,7 +140,11 @@ final class Auth {
     public static function login($name, $pass, $code): string {
         limit('login', visitor(), 20, 900);
         $name = strtolower(line($name, 60));
-        limit('login-name', $name, 100, 3600);
+        if (!self::known($name)) {
+            // Strangers share this limit. A browser that has logged in as this person before
+            // does not, so nobody can lock the owner out by guessing at their name.
+            limit('login-name', $name, 100, 3600);
+        }
         $pass = is_string($pass) ? substr($pass, 0, 72) : '';
         $u = self::users()[$name] ?? null;
         if (!$u) {
@@ -170,6 +178,12 @@ final class Auth {
         $f->folder('sessions');
         $f->write('sessions/' . hash('sha256', $token) . '.json', ['user' => $name, 'started' => time()]);
         send_cookie(self::COOKIE, $token, 400 * 86400, base_path(0) . '/');
+        send_cookie(self::KNOWN, substr(ort_sign("known|$name"), 0, 32), 400 * 86400, base_path(0) . '/');
+    }
+    /** Has this browser logged in as this person before? */
+    private static function known(string $name): bool {
+        $c = $_COOKIE[self::KNOWN] ?? '';
+        return is_string($c) && hash_equals(substr(ort_sign("known|$name"), 0, 32), $c);
     }
     /** Who is logged in, or null: name, role and the code their changes must carry. */
     public static function current(): ?array {

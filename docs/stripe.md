@@ -33,7 +33,7 @@ This app takes no cut. Stripe charges you for each payment, and invoices can cos
    | Webhook Endpoints | Write |
 
 4. Copy the key. It starts with `rk_test_`.
-5. On your ticket board, open **Settings**, **Payments**, paste it under **Test key** and press **Check and save**.
+5. On your ticket board, open **Settings**, **Payments**, paste it under **Test key**, type your password and press **Check and save**.
 
 The app checks the key and tells Stripe where to send payment notices. You do not need to set up a webhook yourself.
 

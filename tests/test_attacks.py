@@ -155,6 +155,41 @@ r = me.ask('mail_test', {})
 check('answers slipped in before encryption are noticed', r[0] == 502 and 'interfered' in r[1]['error'], r)
 v.shutdown()
 
+
+# --- an email address that carries commands for the mail server
+evil = '"a\\\nRSET\\\nNOOP\\\n"@example.com'
+made = Browser('/request/').boot()['made']
+time.sleep(3)
+r = Browser('/request/', '203.0.113.201').ask('send', {**form, 'email': evil, 'made': made})
+check('an address with line breaks hidden in it is refused on the request form', r[0] == 400, r)
+check('and on a ticket', me.ask('save', {'id': t, 'email': evil})[0] == 400)
+check("ordinary odd addresses still work", me.ask('save', {'id': t, 'email': "o'neil+fix@example.co.uk"})[0] == 200)
+
+# --- a borrowed login again: things that would outlast it
+r = me.ask('settings_save', {'mail_host': '127.0.0.1'})
+check('cannot point the saved email password at another server', r[0] == 403 and read('settings')['mail_host'] == 'localhost', r)
+check('cannot change where links in emails go', S(url='https://evil.example')[0] == 403 and read('settings')['url'] == BASE)
+check('cannot change where alerts go', S(shop_email='evil@example.com')[0] == 403)
+check('can with the password', me.ask('settings_save', {'shop_email': 'shop2@example.com', 'now': 'correct horse'})[0] == 200)
+r = me.ask('pay_key', {'which': 'test', 'key': fake_key('rk', 'test', 'goodgoodgoodgood')})
+check('cannot swap in a Stripe key', r[0] == 403 and not os.path.exists(DATA + '/stripe.json'), r)
+
+# --- a picture just over the size that is opened
+z = zlib.compressobj(1)
+rows = b''.join(z.compress(b'\0' + b'\x40' * 19500) for _ in range(6500)) + z.flush()
+head = struct.pack('>IIBBBBB', 6500, 6500, 8, 2, 0, 0, 0)
+r = me.upload('upload', b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', head) + chunk(b'IDAT', rows) + chunk(b'IEND', b''), 'big.png', id=t)
+check('a 42-megapixel picture is stored but not opened', r[0] == 200 and not r[1]['ticket']['files'][-1]['thumb'], r[0])
+
+# --- locking the owner out by guessing at their name
+rs = [Browser('/staff/', f'198.19.{i // 18}.1').login('alex', 'guess guess')[0] for i in range(108)]
+check(
+    'strangers are stopped after 100 guesses at one name',
+    Browser('/staff/', '198.19.99.1').login('alex', 'correct horse')[0] == 429,
+    rs[-3:],
+)
+check('but a browser that has logged in before still gets in', me.login('alex', 'correct horse')[0] == 200)
+
 log = open(DIR + '/php.log').read() if os.path.exists(DIR + '/php.log') else ''
 check('no PHP errors', not re.search(r'PHP (Fatal|Warning|Deprecated|Notice|Parse)|TypeError', log), log[-1200:])
 print('\nfailed:', client.failed)
