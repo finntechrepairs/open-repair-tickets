@@ -13,7 +13,7 @@
     value: field(tr("Roughly what is it worth? (optional)"), "", {
       inputmode: "decimal",
       placeholder: BOOT.symbol,
-      help: tr("Helps us choose the right cover if we post it"),
+      help: tr("Helps us choose the right cover if we send it back"),
     }),
   };
   if (BOOT.returns.length)

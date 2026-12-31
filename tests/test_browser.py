@@ -1,6 +1,7 @@
 """Drives a clean install in a real browser, at phone and desktop sizes. Set ORT_SHOTS to a folder to keep pictures."""
 
 from client import *
+import datetime, zoneinfo
 import client, tempfile
 from playwright.sync_api import sync_playwright
 
@@ -229,7 +230,7 @@ with sync_playwright() as pw:
     q.locator('select').first.select_option('Games console')
     fill(q, 'Make and model', 'PlayStation 5')
     fill(q, "What's wrong", 'HDMI port is loose and there is no picture.')
-    q.locator('select').nth(1).select_option('Post it back to me')
+    q.locator('select').nth(1).select_option('Send it back to me')
     q.wait_for_timeout(3500)
     q.click('text=Send my request')
     q.wait_for_selector('text=Your repair number is')
@@ -348,7 +349,12 @@ with sync_playwright() as pw:
                 'priority': pr,
                 'fault': 'x',
                 'quote': q_ or '',
-                'due': time.strftime('%Y-%m-%d', time.localtime(time.time() + due * 86400)) if due is not None else '',
+                # in the shop's time zone, as the app counts days there (this machine's clock may be on another day)
+                'due': (
+                    (datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Paris')) + datetime.timedelta(days=due)).strftime('%Y-%m-%d')
+                    if due is not None
+                    else ''
+                ),
             },
         )[1]['ticket']['id']
         api.ask('move', {'id': t, 'stage': st})

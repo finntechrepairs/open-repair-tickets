@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.1.1';
+const ORT_VERSION = '1.1.2';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -141,7 +141,7 @@ function ort_starting_lists(): array {
             tr('Games console'),
             tr('Something else'),
         ],
-        'returns' => [tr('I will collect it'), tr('Post it back to me')],
+        'returns' => [tr('I will collect it'), tr('Send it back to me')],
         'fee_label' => 'Diagnostic fee',
     ];
 }
@@ -194,7 +194,7 @@ function ort_defaults(): array {
         'accent' => '#4aa3ff',
         'labels' => Tickets::STAGES,
         'devices' => ['Phone', 'Tablet', 'Laptop', 'Desktop PC', 'Graphics card', 'Games console', 'Something else'],
-        'returns' => ['I will collect it', 'Post it back to me'],
+        'returns' => ['I will collect it', 'Send it back to me'],
         'photos_on' => true,
         'request_on' => false,
         'request_intro' => '',

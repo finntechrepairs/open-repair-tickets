@@ -1,5 +1,11 @@
 # Changes
 
+## 1.1.2
+
+- The second way to get a repair back now starts as **Send it back to me**. It used to say "Post it back to me", which is British wording that was not clear elsewhere. The note under the value box on the request form says "send it back" too.
+- A shop that has never edited this list gets the new wording straight away if it is in English. Shops in other languages, and shops that have edited the list, keep what they have: change it under **Settings**, **Shop**, **Your lists**.
+- Fixed: the lines a new bill starts with (Labour, Return postage, Repair, and the fee already paid) stayed in English in the other four languages.
+
 ## 1.1.1
 
 - Added the **Algerian dinar** (DZD) to the currencies, which makes 22. Amounts show as `DZD 1,500`. The smallest card payment in dinars is DZD 200.

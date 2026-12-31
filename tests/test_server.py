@@ -886,7 +886,7 @@ english = {
         'cancelled': 'Cancelled',
     },
     'devices': ['Phone', 'Tablet', 'Laptop', 'Desktop PC', 'Graphics card', 'Games console', 'Something else'],
-    'returns': ['I will collect it', 'Post it back to me'],
+    'returns': ['I will collect it', 'Send it back to me'],
     'fee_label': 'Diagnostic fee',
 }
 spanish = {
@@ -901,7 +901,7 @@ spanish = {
         'cancelled': 'Cancelado',
     },
     'devices': ['Teléfono', 'Tableta', 'Portátil', 'PC de sobremesa', 'Tarjeta gráfica', 'Videoconsola', 'Otra cosa'],
-    'returns': ['Lo recogeré yo', 'Enviádmelo por correo'],
+    'returns': ['Lo recogeré yo', 'Enviádmelo de vuelta'],
     'fee_label': 'Tarifa de diagnóstico',
 }
 untouched = [k for k in english if was.get(k, english[k]) == english[k]]

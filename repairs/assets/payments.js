@@ -206,17 +206,17 @@ const Payments = (function () {
         count();
         return r;
       }
-      if (t.labour) add("Labour", t.labour);
+      if (t.labour) add(tr("Labour"), t.labour);
       t.parts.forEach((p) => p.cost && add(p.name + (p.qty > 1 ? " x" + p.qty : ""), p.cost * p.qty));
-      if (t.postage) add("Return postage", t.postage);
-      if (!rows.length) add(t.quote ? "Repair" : "", t.quote);
+      if (t.postage) add(tr("Return postage"), t.postage);
+      if (!rows.length) add(t.quote ? tr("Repair") : "", t.quote);
       const fee = items.find((i) => i.kind === "fee" && i.state === "paid" && i.refunded < i.amount && i.symbol === BOOT.symbol);
       const less =
         fee &&
         button(
           tr("Take off the {0} already paid", money(fee.amount - fee.refunded)),
           () => {
-            add("Less " + fee.label.toLowerCase() + " already paid", fee.refunded - fee.amount);
+            add(tr("Less {0} already paid", fee.label.toLowerCase()), fee.refunded - fee.amount);
             less.remove();
           },
           "small",
