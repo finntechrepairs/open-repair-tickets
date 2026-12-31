@@ -41,7 +41,7 @@ There is no database to set up, and nothing else to install.
 
 ## Start here
 
-1. [Download the latest version](../../releases/latest) and unzip it.
+1. [Download the latest version](https://github.com/finntechrepairs/open-repair-tickets/archive/refs/heads/main.zip) and unzip it.
 2. In the `repairs` folder, copy `config.sample.php` to `config.php`. Open it and make up a setup code.
 3. Upload the `repairs` folder to your website.
 4. Open `https://your-website/repairs/setup/` and fill in the form.

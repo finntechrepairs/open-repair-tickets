@@ -15,7 +15,7 @@ You will need your hosting control panel or an FTP program.
 
 1. **Check PHP.** In your control panel, find the PHP version for your website and choose 8.1 or newer.
 2. **Check https.** Open your website with `https://` at the start. If it does not work, turn on the free SSL certificate in your control panel first.
-3. **Download and unzip.** Get the latest version from the Releases page and unzip it on your computer.
+3. **Download and unzip.** [Get the latest version](https://github.com/finntechrepairs/open-repair-tickets/archive/refs/heads/main.zip) and unzip it on your computer.
 4. **Make the config file.** In the `repairs` folder, copy `config.sample.php` and call the copy `config.php`. Open it in a text editor and make up a setup code of at least 12 characters:
 
    ```php
@@ -94,7 +94,7 @@ Then make a pretend ticket with your own email address and try it from the custo
 ## Updating
 
 1. [Back up](privacy-and-security.md#backups) first.
-2. Download the new version and read what changed in `CHANGELOG.md`.
+2. [Download the new version](https://github.com/finntechrepairs/open-repair-tickets/archive/refs/heads/main.zip) and read what changed in `CHANGELOG.md`.
 3. Upload the new `repairs` folder over the old one. It does not contain a `config.php`, so yours stays.
 
 Your tickets and settings are in the data folder and are not touched. If you changed the code yourself, your changes will be replaced, so keep a copy of them.
