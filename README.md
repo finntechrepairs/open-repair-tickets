@@ -12,6 +12,7 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - Parts, labour and postage on each ticket, with what is left over from your quote
 - Photos and files, private notes and a full history
 - Emails to the customer when you change the stage, send a quote or write to them
+- Your own currency, from a list of 21: pounds, euros, dollars and more
 - Logins for staff, with optional two-step login
 
 **For your customers**

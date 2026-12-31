@@ -6,6 +6,18 @@ Most things can be changed in **Settings**, without touching any code.
 
 Under **Settings**, **Shop** you can set your shop name, a dark or light theme and an accent colour. Text on the accent colour turns black or white by itself so it stays readable. Your shop name on customer pages links to your website, and you can add a link to your privacy policy.
 
+## Currency
+
+You choose your currency on the setup page. To change it, go to **Settings**, **Shop**, **Currency**. It is used for quotes, parts, bills and emails, on your pages and the customer's.
+
+The list has 21 currencies: British pound, euro, US, Canadian, Australian, New Zealand, Singapore and Hong Kong dollars, Swiss franc, Swedish krona, Norwegian krone, Danish krone, Polish zloty, Czech koruna, Romanian leu, Mexican peso, Brazilian real, South African rand, Malaysian ringgit, UAE dirham and Indian rupee.
+
+Three things to know:
+
+- Changing the currency changes the symbol, not the numbers. A quote of 150 stays 150.
+- A card payment you have already asked for keeps the currency it was asked in.
+- Currencies with no smaller unit, such as the Japanese yen, are not supported yet. To add another currency that has one, see [Changing the code](#changing-the-code), and if you take card payments check that [Stripe supports it](https://docs.stripe.com/currencies) and what its smallest payment is.
+
 ## Repair numbers
 
 Choose 2 to 6 letters or numbers for the start, such as `FIX` for `FIX-7K2M9Q`. The rest is random, so nobody can work out other customers' numbers or how many repairs you do. Letters and numbers that look alike are left out. Existing tickets keep their numbers.
@@ -56,7 +68,7 @@ You are welcome to. It is plain PHP, JavaScript and CSS with no build step, so y
 | The ticket board | `assets/staff.js` and `lib/staff-api.php` |
 | The customer page | `assets/customer.js` and `index.php` |
 | The request form | `assets/request.js` and `request/index.php` |
-| Currencies | `ORT_CURRENCIES` near the top of `lib/boot.php` |
+| Currencies | `ORT_CURRENCIES` near the top of `lib/boot.php` (symbol, and the smallest card payment in pennies or cents), and the names in `assets/setup.js` |
 
 Two things to know:
 

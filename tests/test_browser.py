@@ -63,6 +63,16 @@ with sync_playwright() as pw:
     fill(p, 'Shop email address', 'shop@example.com')
     fill(p, 'Your login name', 'alex')
     fill(p, 'Your password', 'correct horse')
+    cur = p.locator('label.field', has=p.locator('span', has_text='Currency')).first.locator('select')
+    check(
+        'no currency is chosen to begin with, and there are 21', cur.input_value() == '' and cur.locator('option').count() == 22
+    )
+    p.click('text=Set up >> nth=-1')
+    check(
+        'setup waits until a currency is chosen',
+        cur.evaluate('e => !e.validity.valid') and not os.path.exists(DATA + '/settings.json'),
+    )
+    choose(p, 'Currency', 'gbp')
     fill(p, 'Data folder', DATA)
     p.click('text=Set up >> nth=-1')
     p.wait_for_selector('.error:has-text("not the setup code")')

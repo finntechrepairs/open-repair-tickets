@@ -31,8 +31,15 @@
     required: true,
     help: "Alerts come here, and customers' replies go here",
   });
-  const currency = field("Currency", "gbp", {
-    choices: Object.keys(BOOT.currencies).map((c) => [c, names[c] + " (" + c.toUpperCase() + ")"]),
+  // Nothing is chosen to begin with, so no shop ends up in the wrong currency by leaving this alone.
+  const currency = field("Currency", "", {
+    required: true,
+    choices: [["", "Choose your currency"]].concat(
+      Object.keys(BOOT.currencies)
+        .map((c) => [c, names[c] + " (" + c.toUpperCase() + ", " + BOOT.currencies[c] + ")"])
+        .sort((a, b) => a[1].localeCompare(b[1])),
+    ),
+    help: "Shown on quotes, bills and emails. You can change it later under Settings.",
   });
   const name = field("Your login name", "", { required: true, autocomplete: "username", autocapitalize: "none" });
   const pass = field("Your password", "", {

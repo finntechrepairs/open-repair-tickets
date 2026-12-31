@@ -71,7 +71,7 @@ const Settings = (function () {
           }),
           currency: field("Currency", s.currency, {
             choices: Object.entries(d.currencies).map(([k, v]) => [k, k.toUpperCase() + " (" + v + ")"]),
-            help: "Amounts already on tickets are not converted.",
+            help: "Shown on quotes, bills and emails. Amounts already on tickets keep their numbers and are not converted.",
           }),
           prefix: field("Repair numbers start with", s.prefix, {
             maxlength: 6,

@@ -722,6 +722,21 @@ check(
     'another currency works',
     r[0] == 200 and fakes()['invoices'][rec(t4)[p]['invoice']]['currency'] == 'sek' and 'SEK 500' in mails()[-1]['text'],
 )
+S(currency='usd')
+t5 = new(name='Uma', mail='uma@example.com')
+me.ask('save', {'id': t5, 'quote': '150'})
+r = me.ask('move', {'id': t5, 'stage': 'quote_sent', 'email': True})
+us = Browser('/', '203.0.113.77')
+q = opened(us, t5, 'uma@example.com')[1]['view']['quote']
+check(
+    'a shop in dollars: the quote email, the customer page and the staff page all say $',
+    r[0] == 200
+    and '$150' in mails()[-1]['text']
+    and '£' not in mails()[-1]['text']
+    and q['shown'] == '$150'
+    and me.boot()['symbol'] == '$',
+    (r[0], mails()[-1]['text'][-300:], q),
+)
 S(currency='gbp')
 check('and old requests keep it', A('pay_list', id=t4)[1]['items'][0]['symbol'] == 'SEK ')
 src = open('../repairs/lib/pay.php').read()

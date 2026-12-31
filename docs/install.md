@@ -24,7 +24,7 @@ You will need your hosting control panel or an FTP program.
 
    The code stops anyone else from setting up your site before you do. It is forgotten afterwards.
 5. **Upload.** Put the whole `repairs` folder in your website's folder, usually `public_html`. You can rename it first, for example to `my-repairs`.
-6. **Open the setup page.** Go to `https://your-website/repairs/setup/`, type your setup code and fill in the form.
+6. **Open the setup page.** Go to `https://your-website/repairs/setup/`, type your setup code and fill in the form. You choose your [currency](customising.md#currency) here, and can change it later.
 
 ### The data folder
 

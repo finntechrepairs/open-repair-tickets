@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.4
+
+- The setup page no longer starts on British pounds. You now choose your currency, so a shop cannot end up in pounds by leaving the box alone.
+- The currency list shows each currency's symbol and is in alphabetical order.
+- The guides now say where the currency is chosen and changed: **Settings**, **Shop**, **Currency**.
+
 ## 1.0.3
 
 Fixes from an independent review. None was rated critical or high. **Please update.** Customers who have a repair open in their browser will need to enter their repair number again, once.
