@@ -266,6 +266,7 @@ final class Payments {
             }
         }
         $this->files->remove("payments/$t.json");
+        $this->files->remove("locks/pay-$t.lock");
     }
     /** The request a customer's link points to. The long code is the permission; the repair number alone opens nothing. */
     public function fromLink($raw): ?array {

@@ -464,11 +464,16 @@ check(
 S(proxy='none')
 
 # --- people ----------------------------------------------------------------
-check('short password refused', me.ask('user_add', {'name': 'bo', 'pass': 'short'})[0] == 400)
-check('odd name refused', me.ask('user_add', {'name': '../x', 'pass': 'long enough 1'})[0] == 400)
-r = me.ask('user_add', {'name': 'bo', 'pass': 'long enough 1', 'role': 'staff'})
+check('short password refused', me.ask('user_add', {'name': 'bo', 'pass': 'short', 'now': 'correct horse'})[0] == 400)
+check('odd name refused', me.ask('user_add', {'name': '../x', 'pass': 'long enough 1', 'now': 'correct horse'})[0] == 400)
+r = me.ask('user_add', {'name': 'bo', 'pass': 'long enough 1', 'role': 'staff', 'now': 'correct horse'})
+check(
+    'adding a login needs your own password',
+    me.ask('user_add', {'name': 'eve', 'pass': 'long enough 1', 'role': 'owner'})[0] == 403
+    and me.ask('user_add', {'name': 'eve', 'pass': 'long enough 1', 'now': 'wrong'})[0] == 403,
+)
 check('staff added, no hashes shown', r[0] == 200 and '$2y$' not in json.dumps(r))
-check('cannot add twice', me.ask('user_add', {'name': 'BO', 'pass': 'long enough 1'})[0] == 409)
+check('cannot add twice', me.ask('user_add', {'name': 'BO', 'pass': 'long enough 1', 'now': 'correct horse'})[0] == 409)
 bo = Browser('/staff/')
 bo.login('bo', 'long enough 1')
 check('staff can work', bo.ask('note', {'id': R, 'text': 'hi'})[0] == 200)
@@ -496,9 +501,15 @@ check(
     and Browser('/staff/').login('bo', 'long enough 1')[0] == 403,
 )
 k = bo.ask('totp_new', {})[1]['key']
-check('two-step needs a right code to turn on', bo.ask('totp_on', {'key': k, 'code': '000000'})[0] == 400)
+check(
+    'two-step needs a right code to turn on', bo.ask('totp_on', {'key': k, 'code': '000000', 'now': 'even longer 22'})[0] == 400
+)
 c = totp(k)
-check('two-step on', bo.ask('totp_on', {'key': k, 'code': c})[0] == 200)
+check(
+    'two-step on, but only with the password',
+    bo.ask('totp_on', {'key': k, 'code': c})[0] == 403
+    and bo.ask('totp_on', {'key': k, 'code': c, 'now': 'even longer 22'})[0] == 200,
+)
 b3 = Browser('/staff/')
 r = b3.login('bo', 'even longer 22')
 check('then asks for a code', r[0] == 403 and r[1]['kind'] == 'code')

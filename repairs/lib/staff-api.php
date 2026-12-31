@@ -77,6 +77,7 @@ function staff_api(string $api): void {
         if ($api === 'reset') {
             // Being able to put a file in the data folder proves this is the owner of the website.
             limit('reset', visitor(), 10, 900);
+            limit('reset-all', 'all', 60, 3600);
             $want = trim((string) @file_get_contents(ort_data('reset-login.txt'), false, null, 0, 200));
             if (strlen($want) < 10 || !hash_equals($want, trim((string) ($in['code'] ?? '')))) {
                 throw new UserError(
@@ -438,10 +439,7 @@ function staff_api(string $api): void {
         reply([]);
     }
     if ($api === 'my_password' || $api === 'totp_off') {
-        limit('my-password', $by, 20, 3600);
-        if (!password_verify(substr((string) ($in['now'] ?? ''), 0, 72), Auth::users()[$by]['hash'])) {
-            throw new UserError('Your current password is not right.', 403);
-        }
+        Auth::confirm($by, $in['now'] ?? '');
         if ($api === 'totp_off') {
             Auth::save($by, ['totp' => '', 'totp_last' => 0]);
             reply([]);
@@ -468,6 +466,10 @@ function staff_api(string $api): void {
         if (!preg_match('/^[A-Z2-7]{32}$/D', $k)) {
             throw new UserError('Please start again.');
         }
+        if ($me['totp']) {
+            throw new UserError('Two-step login is already on. Turn it off first.', 409);
+        }
+        Auth::confirm($by, $in['now'] ?? '');
         $step = Auth::totpStep($k, (string) ($in['code'] ?? ''));
         if ($step === null) {
             throw new UserError(
@@ -516,14 +518,9 @@ function staff_api(string $api): void {
         reply(['to' => setting('shop_email')]);
     }
     if ($api === 'user_add') {
+        Auth::confirm($by, $in['now'] ?? '');
         $n = Auth::readName($in['name'] ?? '');
-        if (isset(Auth::users()[$n])) {
-            throw new UserError('There is already a login with that name.', 409);
-        }
-        Auth::save($n, [
-            'hash' => Auth::checkPassword($in['pass'] ?? ''),
-            'role' => ($in['role'] ?? '') === 'owner' ? 'owner' : 'staff',
-        ]);
+        Auth::add($n, Auth::checkPassword($in['pass'] ?? ''), ($in['role'] ?? '') === 'owner' ? 'owner' : 'staff');
         reply(owner_settings($pay));
     }
     if ($api === 'user_remove') {

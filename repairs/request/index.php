@@ -55,9 +55,10 @@ if (($_GET['api'] ?? '') === 'send') {
         }
 
         limit('request', visitor(), 5, 3600);
+        // The spam check comes before the limits shared by everybody, so junk that fails it cannot use them up.
+        check_turnstile($in['check'] ?? '', 'request');
         limit('request-email', strtolower($mail), 3, 86400);
         limit('request-all', 'all', 100, 86400);
-        check_turnstile($in['check'] ?? '', 'request');
         $t = ort_tickets()->create(
             $s['prefix'],
             [

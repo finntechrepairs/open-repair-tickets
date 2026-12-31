@@ -8,27 +8,30 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
     exit();
 }
 
-/** The visitor's address. An IPv6 home has a huge range, so it counts as one. */
+/** The visitor's address. A home or office with IPv6 has a huge range (a /56), so that counts as one. */
 function visitor(): string {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
     if (setting('proxy') === 'cloudflare' && filter_var($_SERVER['HTTP_CF_CONNECTING_IP'] ?? '', FILTER_VALIDATE_IP)) {
         $ip = $_SERVER['HTTP_CF_CONNECTING_IP'];
     }
-    return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? bin2hex(substr((string) inet_pton($ip), 0, 8)) : $ip;
+    return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? bin2hex(substr((string) inet_pton($ip), 0, 7)) : $ip;
 }
 
 /** Count one attempt and stop if there have been too many. Addresses are kept
- *  only as codes, and the counts are deleted when they are no longer needed. */
+ *  only as codes, and the counts are deleted when they are no longer needed.
+ *  They are spread over 256 files, so a flood from many addresses cannot make
+ *  one file so big that it slows everybody down. */
 function limit(string $what, string $who, int $max, int $seconds): void {
     $f = ort_files();
     $f->folder('limits');
-    $n = $f->change('limits/' . $what . '-' . (intdiv(time(), $seconds) + 1) * $seconds . '.json', function (&$d) use (
-        $who,
-        $what,
-    ) {
-        $k = substr(ort_sign("limit|$what|$who"), 0, 20);
+    $k = substr(ort_sign("limit|$what|$who"), 0, 20);
+    $until = (intdiv(time(), $seconds) + 1) * $seconds;
+    $n = $f->change("limits/$what-" . substr($k, 0, 2) . "-$until.json", function (&$d) use ($k) {
         return $d[$k] = ($d[$k] ?? 0) + 1;
     });
+    if (random_int(1, 500) === 1) {
+        tidy_up(); // in case nobody has the ticket board open for a long time
+    }
     if ($n > $max) {
         throw new UserError('Too many attempts. Please wait a while and try again.', 429, 'limit');
     }
@@ -82,7 +85,8 @@ function check_turnstile($token, string $action): void {
  */
 final class Auth {
     const COOKIE = 'ort_staff',
-        IDLE = 14 * 86400,
+        IDLE = 14 * 86400, // logged out after two weeks away
+        LONGEST = 90 * 86400, // and every three months in any case
         MIN = 10;
 
     public static function users(): array {
@@ -104,30 +108,52 @@ final class Auth {
         }
         return password_hash($p, PASSWORD_DEFAULT);
     }
+    public static function add(string $name, string $hash, string $role): void {
+        ort_files()->change('users.json', function (&$u) use ($name, $hash, $role) {
+            if (isset($u[$name])) {
+                throw new UserError('There is already a login with that name.', 409);
+            }
+            $u[$name] = ['role' => $role, 'hash' => $hash, 'totp' => '', 'totp_last' => 0, 'created' => time()];
+        });
+    }
+    /** Change a login. It must still exist: somebody who has just been removed must not come back. */
     public static function save(string $name, array $changes): void {
         ort_files()->change('users.json', function (&$u) use ($name, $changes) {
-            $u[$name] =
-                $changes + ($u[$name] ?? ['role' => 'staff', 'hash' => '', 'totp' => '', 'totp_last' => 0, 'created' => time()]);
+            if (!isset($u[$name])) {
+                throw new UserError('That login no longer exists.', 403, 'login');
+            }
+            $u[$name] = $changes + $u[$name];
         });
+    }
+    /** For changes that could let somebody keep a login they borrowed: being logged in is not enough. */
+    public static function confirm(string $name, $pass): void {
+        limit('my-password', $name, 20, 3600);
+        if (!is_string($pass) || !password_verify(substr($pass, 0, 72), self::users()[$name]['hash'] ?? '')) {
+            throw new UserError('Your current password is not right.', 403);
+        }
     }
     /** Check a login. Throws, saying as little as possible, unless it is right. */
     public static function login($name, $pass, $code): string {
         limit('login', visitor(), 20, 900);
         $name = strtolower(line($name, 60));
         limit('login-name', $name, 100, 3600);
+        $pass = is_string($pass) ? substr($pass, 0, 72) : '';
         $u = self::users()[$name] ?? null;
-        // Takes as long for a name that does not exist, so names cannot be found by timing.
-        $ok = password_verify(
-            is_string($pass) ? substr($pass, 0, 72) : '',
-            $u['hash'] ?? '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG',
-        );
-        if (!$u || !$ok) {
+        if (!$u) {
+            // The same work as checking a real one, so names cannot be found by timing the answer.
+            password_hash($pass, PASSWORD_DEFAULT);
+        }
+        if (!$u || !password_verify($pass, $u['hash'])) {
             throw new UserError('That login name or password is not right.', 403);
+        }
+        if (password_needs_rehash($u['hash'], PASSWORD_DEFAULT)) {
+            self::save($name, ['hash' => password_hash($pass, PASSWORD_DEFAULT)]); // a newer PHP uses a stronger one
         }
         if ($u['totp'] !== '') {
             if (!is_string($code) || trim($code) === '') {
                 throw new UserError('Enter the 6-digit code from your authenticator app.', 403, 'code');
             }
+            limit('login-code', $name, 10, 3600); // somebody who knows the password must not get to guess for long
             ort_files()->change('users.json', function (&$all) use ($name, $code) {
                 $step = self::totpStep($all[$name]['totp'], $code);
                 if ($step === null || $step <= $all[$name]['totp_last']) {
@@ -153,7 +179,7 @@ final class Auth {
         }
         $file = 'sessions/' . hash('sha256', $c) . '.json';
         $s = ort_files()->read($file);
-        if (!$s || (filemtime(ort_files()->path($file)) ?: 0) < time() - self::IDLE) {
+        if (!$s || (filemtime(ort_files()->path($file)) ?: 0) < time() - self::IDLE || $s['started'] < time() - self::LONGEST) {
             return null;
         }
         $u = self::users()[$s['user']] ?? null;

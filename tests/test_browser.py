@@ -230,6 +230,7 @@ with sync_playwright() as pw:
     p.wait_for_selector('.key')
     key = p.inner_text('.key').replace(' ', '')
     p.fill('input[autocomplete=one-time-code]', totp(key))
+    fill(p, 'And your current password', 'correct horse')
     p.click('button:has-text("Turn on")')
     p.wait_for_selector('text=Logging in needs a code')
     check('two-step login turned on', True)

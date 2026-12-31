@@ -428,12 +428,13 @@ const Settings = (function () {
                 inputmode: "numeric",
                 autocomplete: "one-time-code",
                 maxlength: 7,
-              });
+              }),
+              now = field("And your current password", "", { type: "password", autocomplete: "current-password" });
             const go = button(
               "Turn on",
               () =>
                 busy(go, async () => {
-                  await ask("totp_on", { key, code: code.box.value });
+                  await ask("totp_on", { key, code: code.box.value, now: now.box.value });
                   BOOT.me.totp = true;
                   toast("Two-step login is on");
                   draw();
@@ -445,6 +446,7 @@ const Settings = (function () {
               h("p", null, h("code", { class: "key" }, key.match(/.{4}/g).join(" "))),
               h("p", null, "On your phone? ", h("a", { href: url }, "Open it in your authenticator app"), "."),
               code,
+              now,
               go,
             );
           }),
@@ -473,12 +475,22 @@ const Settings = (function () {
           ["staff", "Staff: tickets and payments"],
           ["owner", "Owner: settings and deleting too"],
         ],
+      }),
+      now = field("Your own password", "", {
+        type: "password",
+        autocomplete: "current-password",
+        help: "To check that it is really you adding them.",
       });
     const add = button(
       "Add",
       () =>
         busy(add, async () => {
-          d = await ask("user_add", { name: name.box.value, pass: pass.box.value, role: role.box.value });
+          d = await ask("user_add", {
+            name: name.box.value,
+            pass: pass.box.value,
+            role: role.box.value,
+            now: now.box.value,
+          });
           toast("Added");
           draw();
         }),
@@ -511,7 +523,7 @@ const Settings = (function () {
             ),
         ),
       ),
-      h("details", null, h("summary", null, "Add someone"), name, pass, role, add),
+      h("details", null, h("summary", null, "Add someone"), name, pass, role, now, add),
     );
   }
 

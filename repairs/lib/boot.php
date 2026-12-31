@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.0.0';
+const ORT_VERSION = '1.0.1';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -36,8 +36,7 @@ require __DIR__ . '/mail.php';
 function ort_config_file(): string {
     return getenv('ORT_CONFIG') ?: ORT_ROOT . '/config.php';
 }
-function ort_config(): array
-{
+function ort_config(): array {
     static $c = null;
     if ($c === null) {
         $f = ort_config_file();
@@ -203,7 +202,12 @@ function web_address($v): string {
 function body(): array {
     static $b = null;
     if ($b === null) {
-        $j = json_decode((string) file_get_contents('php://input'), true);
+        // Nothing the pages send is near this size. Reading more would only use up the server's memory.
+        $raw = (string) file_get_contents('php://input', false, null, 0, 300001);
+        if (strlen($raw) > 300000) {
+            throw new UserError('That is too long.', 413);
+        }
+        $j = json_decode($raw, true, 16);
         $b = is_array($j) ? $j : [];
     }
     return $b;

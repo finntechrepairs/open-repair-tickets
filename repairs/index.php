@@ -56,7 +56,7 @@ if ($api !== '') {
                 !$t ||
                 $t['archived'] ||
                 $t['customer']['email'] === '' ||
-                !hash_equals(ort_sign(strtolower($t['customer']['email'])), ort_sign(strtolower($mail)))
+                !hash_equals(ort_sign('email|' . strtolower($t['customer']['email'])), ort_sign('email|' . strtolower($mail)))
             ) {
                 throw new UserError(
                     "Those details didn't match. Check the repair number and the email address you gave us.",
@@ -89,6 +89,9 @@ if ($api !== '') {
                 throw new UserError('Write a message first.');
             }
             limit('message', $id, 20, 3600);
+            if (count(array_filter($t['history'], fn($x) => $x['kind'] === 'customer')) >= 300) {
+                throw new UserError('This repair has reached its limit for messages. Please email us instead.', 409);
+            }
             $t = $board->change($id, function (&$t) use ($text) {
                 Tickets::log($t, 'customer', $text, 'customer');
             });
@@ -134,6 +137,7 @@ if ($api !== '') {
                 throw new UserError('Photos are switched off.', 403);
             }
             limit('upload', visitor(), 40, 3600);
+            limit('upload-all', 'all', 400, 86400); // so strangers cannot fill the website's disk
             if (count(array_filter($t['files'], fn($f) => $f['from'] === 'customer')) >= 20) {
                 throw new UserError('You have reached the limit of 20 photos for this repair.', 409, 'full');
             }

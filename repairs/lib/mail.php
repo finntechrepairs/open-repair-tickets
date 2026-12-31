@@ -123,6 +123,10 @@ function smtp_send(array $s, string $from, string $to, string $message): void {
         $can = $say($me, [250], 'the greeting');
         if ($s['mail_secure'] === 'starttls') {
             $say('STARTTLS', [220], 'encryption');
+            if (stream_get_meta_data($c)['unread_bytes'] > 0) {
+                // Anything already waiting was not encrypted, so somebody in between may have added it.
+                throw new RuntimeException('The connection to the email server was interfered with, so nothing was sent.');
+            }
             if (
                 !@stream_socket_enable_crypto($c, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)
             ) {

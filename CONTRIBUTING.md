@@ -46,6 +46,7 @@ You need Python 3 and `openssl`. No accounts are used: Stripe, Turnstile and the
 
 ```bash
 tests/run.sh                 # the server
+tests/run.sh attacks         # attacks from the security reviews
 tests/run.sh browser         # a real browser (pip install playwright, then playwright install chromium)
 ORT_PHP=8.1 tests/run.sh     # Apache with that PHP version (needs Docker)
 ```

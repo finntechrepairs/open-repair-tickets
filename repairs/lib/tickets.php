@@ -266,8 +266,7 @@ final class Tickets {
         ];
     }
     /** Store an uploaded file and note it on the ticket. */
-    public function attach(string $id, $up, string $from, int $maxMb, string $note, string $by): array
-    {
+    public function attach(string $id, $up, string $from, int $maxMb, string $note, string $by): array {
         $f = $this->store($id, $up, $from, $maxMb);
         try {
             return $this->change($id, function (&$t) use ($f, $from, $note, $by) {

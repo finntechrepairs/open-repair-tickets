@@ -46,6 +46,7 @@ To restore, put the folder back and make sure `config.php` has its path. If the 
 
 - The data folder must be outside your website, and can only be opened by the web server's own user.
 - Passwords are stored as hashes. Two-step login is available, and each code works once.
+- Logins end after two weeks away, and after three months in any case. Adding people and changing two-step login need a password.
 - Logins, repair lookups, uploads and requests are limited. After too many attempts the visitor has to wait.
 - Customers need both the repair number and the email address. A wrong guess never says which part was wrong.
 - Uploads are checked by what is in them, stored under made-up names, and never run.

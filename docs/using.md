@@ -57,7 +57,7 @@ To delete a ticket with its messages and photos, archive it first, then press **
 
 ## Logins
 
-Under **Settings**, **Logins**, an owner can add other people:
+Under **Settings**, **Logins**, an owner can add other people. You are asked for your own password when you do.
 
 | | Staff | Owner |
 |---|---|---|
