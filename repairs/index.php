@@ -47,8 +47,14 @@ if ($api !== '') {
             check_turnstile($in['check'] ?? '', 'open');
             $id = Tickets::readId($in['number'] ?? '', setting('prefix'));
             $mail = email($in['email'] ?? '');
+            // Wrong guesses at one repair or one email address are limited from each place, with a higher
+            // limit for everywhere together. A stranger then cannot easily lock the real customer out.
             if ($id !== '') {
-                limit('open-number', $id, 20, 3600);
+                limit('open-number', $id . '|' . visitor(), 20, 3600);
+                limit('open-number-all', $id, 200, 3600);
+            }
+            if ($mail !== '') {
+                limit('open-email', strtolower($mail), 200, 3600);
             }
             $t = $id !== '' && $mail !== '' ? ort_tickets()->get($id) : null;
             // The same answer whichever part is wrong, so repair numbers cannot be guessed at.
@@ -79,7 +85,7 @@ if ($api !== '') {
         $board = ort_tickets();
 
         if ($api === 'leave') {
-            visit_end();
+            visit_end($t);
             reply([]);
         }
 
@@ -137,11 +143,16 @@ if ($api !== '') {
                 throw new UserError('Photos are switched off.', 403);
             }
             limit('upload', visitor(), 40, 3600);
-            limit('upload-all', 'all', 400, 86400); // so strangers cannot fill the website's disk
+            limit('upload-day', visitor(), 60, 86400);
             if (count(array_filter($t['files'], fn($f) => $f['from'] === 'customer')) >= 20) {
                 throw new UserError('You have reached the limit of 20 photos for this repair.', 409, 'full');
             }
-            $t = $board->attach($id, $_FILES['file'] ?? null, 'customer', 15, 'Sent a photo: ', 'customer');
+            $up = $_FILES['file'] ?? null;
+            if (is_array($up) && ($up['error'] ?? null) === UPLOAD_ERR_OK) {
+                // So strangers cannot fill the website's disk. Only real files count, and one place cannot use it all up.
+                limit('upload-all', 'all', 400, 86400);
+            }
+            $t = $board->attach($id, $up, 'customer', 15, 'Sent a photo: ', 'customer', 20);
             // One email for a batch of photos, not one each.
             $sent = array_filter(
                 $t['history'],

@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.0.2';
+const ORT_VERSION = '1.0.3';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);

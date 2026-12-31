@@ -24,7 +24,7 @@ check(
 )
 b = setup.boot()
 previews = b['photos']
-check('suggests a data folder outside the website', '/repairs' not in b['data'] and b['data'].endswith('repair-tickets-data'), b)
+check('the server\'s folders are not shown before the setup code is given', 'data' not in b and '/tmp' not in json.dumps(b), b)
 for why, change in [
     ('wrong code', {'code': 'nope'}),
     ('no code', {'code': ''}),
@@ -523,13 +523,13 @@ w = Browser('/staff/')
 check('reset needs the file', w.ask('reset', {'code': '', 'name': 'alex', 'pass': 'brand new pass'}, code='1')[0] == 403)
 open(DATA + '/reset-login.txt', 'w').write('short')
 check('and a long enough code', w.ask('reset', {'code': 'short', 'name': 'alex', 'pass': 'brand new pass'}, code='1')[0] == 403)
-open(DATA + '/reset-login.txt', 'w').write('my-reset-code\n')
+open(DATA + '/reset-login.txt', 'w').write('my-reset-code-2026\n')
 os.chmod(DATA + '/reset-login.txt', 0o644)
 check(
     'wrong reset code refused',
-    w.ask('reset', {'code': 'my-reset-codx', 'name': 'alex', 'pass': 'brand new pass'}, code='1')[0] == 403,
+    w.ask('reset', {'code': 'my-reset-code-2027', 'name': 'alex', 'pass': 'brand new pass'}, code='1')[0] == 403,
 )
-r = w.ask('reset', {'code': 'my-reset-code', 'name': 'alex', 'pass': 'brand new pass'}, code='1')
+r = w.ask('reset', {'code': 'my-reset-code-2026', 'name': 'alex', 'pass': 'brand new pass'}, code='1')
 check(
     'reset works once and logs others out',
     r[0] == 200 and not os.path.exists(DATA + '/reset-login.txt') and me.ask('list')[0] == 401,

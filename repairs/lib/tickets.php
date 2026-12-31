@@ -267,10 +267,14 @@ final class Tickets {
         ];
     }
     /** Store an uploaded file and note it on the ticket. */
-    public function attach(string $id, $up, string $from, int $maxMb, string $note, string $by): array {
+    public function attach(string $id, $up, string $from, int $maxMb, string $note, string $by, int $most = 0): array {
         $f = $this->store($id, $up, $from, $maxMb);
         try {
-            return $this->change($id, function (&$t) use ($f, $from, $note, $by) {
+            return $this->change($id, function (&$t) use ($f, $from, $note, $by, $most) {
+                // Counted here, while nobody else can change the ticket, so several at once cannot pass the limit.
+                if ($most && count(array_filter($t['files'], fn($x) => $x['from'] === $from)) >= $most) {
+                    throw new UserError("You have reached the limit of $most photos for this repair.", 409, 'full');
+                }
                 $t['files'][] = $f;
                 self::log($t, $from === 'customer' ? 'customer' : 'system', $note . $f['name'], $by);
             });

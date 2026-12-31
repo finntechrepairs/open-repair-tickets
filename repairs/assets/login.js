@@ -74,7 +74,7 @@
           null,
           "Make a file there called ",
           h("code", null, "reset-login.txt"),
-          " and type a code of at least 10 characters in it.",
+          " and type a code of at least 16 characters in it.",
         ),
         h("li", null, "Fill this in. The file is deleted for you."),
       ),

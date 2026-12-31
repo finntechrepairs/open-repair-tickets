@@ -41,7 +41,9 @@ It is then used on the request form and when customers open a repair. If you use
 
 If your website's DNS in Cloudflare shows an orange cloud, set **Is your website behind Cloudflare?** to Yes. Without this, the limits on repeated attempts treat all your visitors as one person, and a busy day could lock customers out.
 
-Only choose Yes if it is true. Otherwise somebody could get around the limits.
+Only choose Yes if it is true. With Yes, the app believes Cloudflare about who each visitor is, and only when the request really came from one of Cloudflare's own addresses (or from a proxy on your own server, such as a Cloudflare tunnel). The list of Cloudflare's addresses is in `lib/guard.php`; Cloudflare publishes it at <https://www.cloudflare.com/ips/> and last changed it in 2023.
+
+If your server runs its own proxy in front of PHP (for example nginx passing requests to Apache), also make sure the server only accepts visitors that come through Cloudflare. Your host can tell you how. Otherwise somebody who finds your server's own address could get around the limits.
 
 ## Changing the code
 

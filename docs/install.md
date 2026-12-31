@@ -28,7 +28,7 @@ You will need your hosting control panel or an FTP program.
 
 ### The data folder
 
-Your tickets and photos are kept in a separate folder that visitors cannot open. The setup page suggests one just outside your website, such as `/home/you/repair-tickets-data`. Keep the suggestion unless your host tells you to use another place.
+Your tickets and photos are kept in a separate folder that visitors cannot open. Leave the **Data folder** box empty and the app makes one just outside your website, such as `/home/you/repair-tickets-data`. Fill it in only if your host tells you to use another place.
 
 The app refuses any folder inside your website, because anyone might be able to open your customers' details there. If your host gives you nowhere outside the website, this app is not safe to use on that hosting.
 

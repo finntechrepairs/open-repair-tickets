@@ -12,7 +12,7 @@ export ORT_CONFIG=$ORT_TEST/config.php ORT_STRIPE=http://127.0.0.1:8096 ORT_TURN
 sed "s/'setup_code' => ''/'setup_code' => 'open-sesame-123'/" ../repairs/config.sample.php > $ORT_CONFIG
 python3 fakes.py > $ORT_TEST/fakes.log 2>&1 & A=$!
 printf '#!/bin/sh\n(echo "args: $*"; cat) > %s/sendmail.txt\n' $ORT_TEST > $ORT_TEST/sendmail.sh; chmod 755 $ORT_TEST/sendmail.sh
-INI="sendmail_path=$ORT_TEST/sendmail.sh display_errors=0 log_errors=1 error_log=$ORT_TEST/php.log upload_max_filesize=20M post_max_size=22M"
+INI="sys_temp_dir=$ORT_TEST sendmail_path=$ORT_TEST/sendmail.sh display_errors=0 log_errors=1 error_log=$ORT_TEST/php.log upload_max_filesize=20M post_max_size=22M"
 if [ -n "$ORT_PHP" ]; then
   R=$(realpath ..); chmod 777 $ORT_TEST; chmod 666 $ORT_CONFIG; touch $ORT_TEST/php.log; chmod 666 $ORT_TEST/php.log
   printf 'Listen 8095\n<VirtualHost *:8095>\nDocumentRoot %s/repairs\n<Directory %s/repairs>\nAllowOverride All\nRequire all granted\n</Directory>\n</VirtualHost>\n' "$R" "$R" > $ORT_TEST/apache.conf

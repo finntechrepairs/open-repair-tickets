@@ -11,14 +11,19 @@ const VISIT_COOKIE = 'ort_repair',
     VISIT_LASTS = 3600;
 
 function visit_mark(array $t): string {
-    return substr(ort_sign('visit-email|' . strtolower($t['customer']['email'])), 0, 16);
+    // 'left' counts how often the customer has pressed Close. Each press makes every earlier visit stop working.
+    return substr(ort_sign('visit-email|' . strtolower($t['customer']['email']) . '|' . ($t['left'] ?? 0)), 0, 16);
 }
 /** Let this browser see one repair for an hour. $up: folders between the page and the app's front page. */
 function visit_start(array $t, int $up): void {
     $p = $t['id'] . '|' . visit_mark($t) . '|' . (time() + VISIT_LASTS);
     send_cookie(VISIT_COOKIE, $p . '|' . ort_sign("visit|$p"), VISIT_LASTS, base_path($up) . '/');
 }
-function visit_end(): void {
+/** End every visit to this repair, including any copy of the cookie made before now. */
+function visit_end(array $t): void {
+    ort_tickets()->change($t['id'], function (&$t) {
+        $t['left'] = ($t['left'] ?? 0) + 1;
+    });
     send_cookie(VISIT_COOKIE, '', 0, base_path(0) . '/');
 }
 /** The ticket this browser may see, or null. Changing the email address on a ticket ends the visit. */

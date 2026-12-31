@@ -115,6 +115,13 @@ const Settings = (function () {
           h("p", null, "Request a repair: ", s.request_on ? link(base + "request/", base + "request/") : "switched off below"),
           h("p", { class: "small muted" }, "Add these to your website's menu."),
         ),
+        s.request_on &&
+          !s.turnstile_site &&
+          h(
+            "p",
+            { class: "banner warn" },
+            "The request form is on without the spam check below. Robots can then fill your board with junk requests and close the form to real customers for the day, so add the spam check.",
+          ),
         group("Customer pages", {
           photos_on: tick("Let customers send photos", s.photos_on),
           request_on: tick(

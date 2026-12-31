@@ -57,6 +57,22 @@ function suggest(): string {
     return rtrim($p, '/') . '/repair-tickets-data';
 }
 
+/** Wrong setup codes this hour. They are counted in the server's temporary folder, as there is no data folder yet. */
+function wrong_codes(bool $another = false): int {
+    $h = @fopen(sys_get_temp_dir() . '/ort-setup-' . substr(hash('sha256', ORT_ROOT), 0, 16) . '-' . intdiv(time(), 3600), 'c+');
+    if (!$h || !flock($h, LOCK_EX)) {
+        return 0;
+    }
+    $n = (int) stream_get_contents($h) + ($another ? 1 : 0);
+    if ($another) {
+        ftruncate($h, 0);
+        rewind($h);
+        fwrite($h, (string) $n);
+    }
+    fclose($h);
+    return $n;
+}
+
 $code = (string) (ort_config()['setup_code'] ?? '');
 if (!is_file(ort_config_file())) {
     notice(
@@ -100,12 +116,19 @@ if (($_GET['api'] ?? '') === 'go') {
         }
         $in = body();
         usleep(400000);
+        if (wrong_codes() >= 30) {
+            throw new UserError('Too many wrong setup codes. Wait an hour and try again.', 429);
+        }
         if (!hash_equals($code, trim((string) ($in['code'] ?? '')))) {
+            wrong_codes(true);
             throw new UserError('That is not the setup code in config.php.', 403);
         }
 
         // Check everything before anything is written.
         $data = is_string($in['data'] ?? null) ? trim($in['data']) : '';
+        if ($data === '') {
+            $data = suggest(); // told to nobody until the setup code has been given
+        }
         if (!preg_match('#^(/|[A-Za-z]:[\\\\/])#', $data) || preg_match('/[\x00-\x1f\[\]{}*?]/', $data)) {
             throw new UserError('Give the whole path of the data folder, starting with /, without any brackets or stars in it.');
         }
@@ -179,7 +202,6 @@ page(
     'Set up ' . ORT_NAME,
     ['common.js', 'setup.js'],
     [
-        'data' => ort_data() ?: suggest(),
         'min' => Auth::MIN,
         'currencies' => array_map(fn($c) => trim($c[0]), ORT_CURRENCIES),
         'photos' => extension_loaded('gd'),

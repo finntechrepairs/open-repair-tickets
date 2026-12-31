@@ -1,5 +1,31 @@
 # Changes
 
+## 1.0.3
+
+Fixes from an independent review. None was rated critical or high. **Please update.** Customers who have a repair open in their browser will need to enter their repair number again, once.
+
+Limits that could be got around, or used against you:
+
+- With **Is your website behind Cloudflare?** set to Yes, anybody who reached your server directly could claim to be a new visitor each time, and so never reach a limit. Cloudflare's word is now taken only from Cloudflare's own addresses.
+- On some servers every IPv4 visitor was counted as one person, so one visitor's wrong guesses could lock everybody out for a while.
+- A stranger who knew a repair number could stop its owner opening it, by guessing 20 times an hour. Guesses are now counted for each place they come from.
+- Junk requests could use up the day's shared allowance for photos, or hold the "forgotten password" reset shut. Only real photos count now, one place can send 60 a day, and the reset is limited for each visitor only. The reset code must now be at least 16 characters.
+- The setup code could be guessed without limit. It is now 30 wrong codes an hour.
+- Twenty photos for each repair was the limit, but several sent at the same moment could pass it.
+
+Logins and visits that stayed open when they should have ended:
+
+- A login that was being checked at the moment its password was changed, or its login removed, could stay logged in.
+- A browser that had once logged in kept its pass around the limit on guesses after the password changed.
+- **Close** on the customer page only forgot the visit in that browser. A copy of the cookie kept working for up to an hour. Close now ends every copy, and the page only says it is closed once the server has closed it.
+
+Smaller things:
+
+- A password with a certain unusable character gave a different error for a real login name than for a made-up one.
+- The setup page showed where your website is on the server before the setup code was given. The **Data folder** box is now empty, and can stay empty.
+- Settings now warns you if the request form is on without the spam check.
+- A badly formed web address after `#` on the staff board could stop the board from refreshing itself.
+
 ## 1.0.2
 
 Security fixes from a second review. **Please update.**

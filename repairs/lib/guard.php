@@ -8,11 +8,67 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
     exit();
 }
 
+/** Cloudflare's own addresses, from https://www.cloudflare.com/ips/ (last changed in 2023). */
+const ORT_CLOUDFLARE = [
+    '173.245.48.0/20',
+    '103.21.244.0/22',
+    '103.22.200.0/22',
+    '103.31.4.0/22',
+    '141.101.64.0/18',
+    '108.162.192.0/18',
+    '190.93.240.0/20',
+    '188.114.96.0/20',
+    '197.234.240.0/22',
+    '198.41.128.0/17',
+    '162.158.0.0/15',
+    '104.16.0.0/13',
+    '104.24.0.0/14',
+    '172.64.0.0/13',
+    '131.0.72.0/22',
+    '2400:cb00::/32',
+    '2606:4700::/32',
+    '2803:f800::/32',
+    '2405:b500::/32',
+    '2405:8100::/32',
+    '2a06:98c0::/29',
+    '2c0f:f248::/32',
+];
+/** A web server can write an IPv4 visitor's address the IPv6 way (::ffff:1.2.3.4). This gives the plain form,
+ *  so those visitors are not all counted as one. */
+function plain_ip(string $ip): string {
+    $b = @inet_pton($ip);
+    $mapped = ["\0\0\0\0\0\0\0\0\0\0\xff\xff", "\x00\x64\xff\x9b\0\0\0\0\0\0\0\0"];
+    return $b !== false && strlen($b) === 16 && in_array(substr($b, 0, 12), $mapped, true) ? inet_ntop(substr($b, 12)) : $ip;
+}
+/** Is this address Cloudflare's, or a proxy on this machine or its private network (such as a tunnel)? */
+function from_proxy(string $ip): bool {
+    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+        return true;
+    }
+    $a = inet_pton($ip);
+    foreach (ORT_CLOUDFLARE as $range) {
+        [$net, $bits] = explode('/', $range);
+        $b = inet_pton($net);
+        $whole = intdiv((int) $bits, 8);
+        $rest = 8 - ((int) $bits % 8);
+        if (
+            strlen($a) === strlen($b) &&
+            substr($a, 0, $whole) === substr($b, 0, $whole) &&
+            ($rest === 8 || ord($a[$whole]) >> $rest === ord($b[$whole]) >> $rest)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
 /** The visitor's address. A home or office with IPv6 has a huge range (a /56), so that counts as one. */
 function visitor(): string {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-    if (setting('proxy') === 'cloudflare' && filter_var($_SERVER['HTTP_CF_CONNECTING_IP'] ?? '', FILTER_VALIDATE_IP)) {
-        $ip = $_SERVER['HTTP_CF_CONNECTING_IP'];
+    $ip = plain_ip($_SERVER['REMOTE_ADDR'] ?? '');
+    $says = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? '';
+    // Cloudflare's word for who the visitor is counts only when the request really came through Cloudflare.
+    // Otherwise anybody could claim to be a new visitor each time and never reach a limit.
+    if (setting('proxy') === 'cloudflare' && is_string($says) && filter_var($says, FILTER_VALIDATE_IP) && from_proxy($ip)) {
+        $ip = plain_ip($says);
     }
     return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? bin2hex(substr((string) inet_pton($ip), 0, 7)) : $ip;
 }
@@ -104,6 +160,9 @@ final class Auth {
         if (!is_string($p) || mb_strlen($p) < self::MIN) {
             throw new UserError('Use a password of at least ' . self::MIN . ' characters.');
         }
+        if (str_contains($p, "\0")) {
+            throw new UserError('That password has a character in it that cannot be used.');
+        }
         if (strlen($p) > 72) {
             throw new UserError('That password is too long. Use up to 72 characters.');
         }
@@ -114,16 +173,21 @@ final class Auth {
             if (isset($u[$name])) {
                 throw new UserError('There is already a login with that name.', 409);
             }
-            $u[$name] = ['role' => $role, 'hash' => $hash, 'totp' => '', 'totp_last' => 0, 'created' => time()];
+            // 'v' goes up when the password or two-step login changes. A login made for an earlier one stops working.
+            $u[$name] = ['role' => $role, 'hash' => $hash, 'totp' => '', 'totp_last' => 0, 'created' => time(), 'v' => time()];
         });
     }
     /** Change a login. It must still exist: somebody who has just been removed must not come back. */
-    public static function save(string $name, array $changes): void {
-        ort_files()->change('users.json', function (&$u) use ($name, $changes) {
+    public static function save(string $name, array $changes, bool $endLogins = true): int {
+        return ort_files()->change('users.json', function (&$u) use ($name, $changes, $endLogins) {
             if (!isset($u[$name])) {
                 throw new UserError('That login no longer exists.', 403, 'login');
             }
             $u[$name] = $changes + $u[$name];
+            if ($endLogins && (isset($changes['hash']) || isset($changes['totp']))) {
+                $u[$name]['v'] = max(($u[$name]['v'] ?? 0) + 1, time());
+            }
+            return $u[$name]['v'] ?? 0;
         });
     }
     /** For changes that could let somebody keep a login they borrowed: being logged in is not enough. */
@@ -137,7 +201,7 @@ final class Auth {
         }
     }
     /** Check a login. Throws, saying as little as possible, unless it is right. */
-    public static function login($name, $pass, $code): string {
+    public static function login($name, $pass, $code): array {
         limit('login', visitor(), 20, 900);
         $name = strtolower(line($name, 60));
         if (!self::known($name)) {
@@ -146,6 +210,9 @@ final class Auth {
             limit('login-name', $name, 100, 3600);
         }
         $pass = is_string($pass) ? substr($pass, 0, 72) : '';
+        if (str_contains($pass, "\0")) {
+            $pass = ''; // PHP refuses to hash this character, and how it refuses would give away which names exist
+        }
         $u = self::users()[$name] ?? null;
         if (!$u) {
             // The same work as checking a real one, so names cannot be found by timing the answer.
@@ -155,7 +222,7 @@ final class Auth {
             throw new UserError('That login name or password is not right.', 403);
         }
         if (password_needs_rehash($u['hash'], PASSWORD_DEFAULT)) {
-            self::save($name, ['hash' => password_hash($pass, PASSWORD_DEFAULT)]); // a newer PHP uses a stronger one
+            self::save($name, ['hash' => password_hash($pass, PASSWORD_DEFAULT)], false); // a newer PHP uses a stronger one
         }
         if ($u['totp'] !== '') {
             if (!is_string($code) || trim($code) === '') {
@@ -170,20 +237,36 @@ final class Auth {
                 $all[$name]['totp_last'] = $step; // each code works once
             });
         }
-        return $name;
+        // The password and code were checked against version 'v' of this login. If either is changed
+        // while this request is still running, the login it starts must not work.
+        return [$name, $u['v'] ?? 0];
     }
-    public static function start(string $name): void {
+    public static function start(string $name, int $v): void {
         $token = bin2hex(random_bytes(32));
         $f = ort_files();
         $f->folder('sessions');
-        $f->write('sessions/' . hash('sha256', $token) . '.json', ['user' => $name, 'started' => time()]);
+        $f->write('sessions/' . hash('sha256', $token) . '.json', ['user' => $name, 'started' => time(), 'v' => $v]);
         send_cookie(self::COOKIE, $token, 400 * 86400, base_path(0) . '/');
-        send_cookie(self::KNOWN, substr(ort_sign("known|$name"), 0, 32), 400 * 86400, base_path(0) . '/');
+        self::remember($name);
     }
-    /** Has this browser logged in as this person before? */
+    /** After changing your own password or two-step login: keep this device logged in. */
+    public static function keep(string $file, string $name, int $v): void {
+        ort_files()->change('sessions/' . basename($file), function (&$s) use ($v) {
+            $s['v'] = $v;
+        });
+        self::remember($name);
+    }
+    /** A browser that has logged in with the current password is not held up by strangers' guesses. */
+    private static function knownCode(string $name, string $hash): string {
+        return substr(ort_sign("known|$name|$hash"), 0, 32);
+    }
+    private static function remember(string $name): void {
+        send_cookie(self::KNOWN, self::knownCode($name, self::users()[$name]['hash']), 400 * 86400, base_path(0) . '/');
+    }
     private static function known(string $name): bool {
         $c = $_COOKIE[self::KNOWN] ?? '';
-        return is_string($c) && hash_equals(substr(ort_sign("known|$name"), 0, 32), $c);
+        $u = self::users()[$name] ?? null;
+        return $u && is_string($c) && hash_equals(self::knownCode($name, $u['hash']), $c);
     }
     /** Who is logged in, or null: name, role and the code their changes must carry. */
     public static function current(): ?array {
@@ -197,7 +280,7 @@ final class Auth {
             return null;
         }
         $u = self::users()[$s['user']] ?? null;
-        if (!$u) {
+        if (!$u || ($s['v'] ?? 0) !== ($u['v'] ?? 0)) {
             return null;
         }
         if (filemtime(ort_files()->path($file)) < time() - 3600) {

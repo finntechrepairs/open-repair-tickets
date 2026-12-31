@@ -77,11 +77,10 @@ function staff_api(string $api): void {
         if ($api === 'reset') {
             // Being able to put a file in the data folder proves this is the owner of the website.
             limit('reset', visitor(), 10, 900);
-            limit('reset-all', 'all', 60, 3600);
             $want = trim((string) @file_get_contents(ort_data('reset-login.txt'), false, null, 0, 200));
-            if (strlen($want) < 10 || !hash_equals($want, trim((string) ($in['code'] ?? '')))) {
+            if (strlen($want) < 16 || !hash_equals($want, trim((string) ($in['code'] ?? '')))) {
                 throw new UserError(
-                    'That does not match. Check that reset-login.txt is in the data folder and holds a code of at least 10 characters.',
+                    'That does not match. Check that reset-login.txt is in the data folder and holds a code of at least 16 characters.',
                     403,
                 );
             }
@@ -93,12 +92,12 @@ function staff_api(string $api): void {
             if (!ort_files()->remove('reset-login.txt')) {
                 throw new UserError('reset-login.txt could not be deleted, so nothing was changed.', 500);
             }
-            Auth::save($name, ['hash' => $hash, 'totp' => '', 'totp_last' => 0]);
+            $v = Auth::save($name, ['hash' => $hash, 'totp' => '', 'totp_last' => 0]);
             Auth::endAll($name);
-            Auth::start($name);
+            Auth::start($name, $v);
             reply([]);
         }
-        Auth::start(Auth::login($in['name'] ?? '', $in['pass'] ?? '', $in['code'] ?? ''));
+        Auth::start(...Auth::login($in['name'] ?? '', $in['pass'] ?? '', $in['code'] ?? ''));
         reply([]);
     }
 
@@ -441,10 +440,10 @@ function staff_api(string $api): void {
     if ($api === 'my_password' || $api === 'totp_off') {
         Auth::confirm($by, $in['now'] ?? '');
         if ($api === 'totp_off') {
-            Auth::save($by, ['totp' => '', 'totp_last' => 0]);
+            Auth::keep($me['file'], $by, Auth::save($by, ['totp' => '', 'totp_last' => 0]));
             reply([]);
         }
-        Auth::save($by, ['hash' => Auth::checkPassword($in['new'] ?? '')]);
+        Auth::keep($me['file'], $by, Auth::save($by, ['hash' => Auth::checkPassword($in['new'] ?? '')]));
         Auth::endAll($by, $me['file']);
         reply([]);
     }
@@ -476,7 +475,7 @@ function staff_api(string $api): void {
                 'That code is not right. Check the key in your app, and that the clock on your phone is set automatically.',
             );
         }
-        Auth::save($by, ['totp' => $k, 'totp_last' => $step]);
+        Auth::keep($me['file'], $by, Auth::save($by, ['totp' => $k, 'totp_last' => $step]));
         Auth::endAll($by, $me['file']);
         reply([]);
     }

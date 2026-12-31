@@ -82,12 +82,14 @@
         button(
           "Close",
           async () => {
+            // Only say it is closed once the server has closed it.
             try {
               await ask("leave", {});
-            } finally {
-              history.replaceState(null, "", location.pathname);
-              find();
+            } catch (e) {
+              if (e.kind !== "ended") return toast("That didn't close. Check your connection and press Close again.", true);
             }
+            history.replaceState(null, "", location.pathname);
+            find();
           },
           "small",
         ),

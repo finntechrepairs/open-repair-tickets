@@ -13,6 +13,12 @@ start = {
     'name': 'alex',
     'pass': 'correct horse',
 }
+# --- guessing the setup code
+rs = [Browser('/setup/').ask('go', {**start, 'code': f'guess-number-{i}', 'data': DATA})[0] for i in range(31)]
+r = Browser('/setup/').ask('go', {**start, 'data': DATA, 'url': BASE, 'timezone': 'UTC'})
+check('30 wrong setup codes an hour, then even the right one must wait', rs == [403] * 30 + [429] and r[0] == 429, rs[-3:])
+for f in glob.glob(DIR + '/ort-setup-*'):
+    os.remove(f)
 Browser('/setup/').ask('go', {**start, 'data': DATA, 'url': BASE, 'timezone': 'UTC'})
 time.sleep(2.2)
 me = Browser('/staff/')
@@ -189,6 +195,106 @@ check(
     rs[-3:],
 )
 check('but a browser that has logged in before still gets in', me.login('alex', 'correct horse')[0] == 200)
+
+
+# ============ from the independent review ============
+# --- a character PHP will not hash must not show which names exist
+me.ask('user_add', {'name': 'nul', 'pass': 'long enough 1', 'now': 'correct horse'})
+r1 = Browser('/staff/', '198.21.0.1').login('nobody-here', 'a\0b')
+r2 = Browser('/staff/', '198.21.0.2').login('nul', 'a\0b')
+check(
+    'an odd password gets the same answer for a real name and a made-up one', r1[0] == r2[0] == 403 and r1[1] == r2[1], (r1, r2)
+)
+
+# --- who the visitor is
+php = """require '%s/repairs/lib/boot.php';
+foreach ([['::ffff:1.2.3.4', ''], ['::ffff:9.9.9.9', ''], ['8.8.8.8', '5.5.5.5'], ['173.245.48.5', '5.5.5.5'], ['2606:4700::1', '5.5.5.5'],
+          ['127.0.0.1', '5.5.5.5'], ['104.32.0.1', '5.5.5.5'], ['2a06:98c8::1', '5.5.5.5']] as [$from, $says]) {
+    $_SERVER['REMOTE_ADDR'] = $from; $_SERVER['HTTP_CF_CONNECTING_IP'] = $says; echo visitor(), ' ';
+}""" % os.path.realpath('..')
+out = subprocess.run(['php', '-r', php], env={**os.environ, 'ORT_CONFIG': DIR + '/config.php'}, capture_output=True, text=True)
+check(
+    'IPv4 visitors written the IPv6 way are told apart, and only Cloudflare is believed about who is visiting',
+    out.stdout.split() == ['1.2.3.4', '9.9.9.9', '8.8.8.8', '5.5.5.5', '5.5.5.5', '5.5.5.5', '104.32.0.1', '2a0698c8000000'],
+    out.stdout + out.stderr,
+)
+
+# --- a login made with the old password, finishing just after the password changed
+me.ask('user_add', {'name': 'vic', 'pass': 'old password 1', 'now': 'correct horse'})
+v1, v2 = Browser('/staff/', '198.21.1.1'), Browser('/staff/', '198.21.1.2')
+v1.login('vic', 'old password 1')
+v2.login('vic', 'old password 1')
+was = read('users')['vic'].get('v', 0)
+check(
+    'changing the password keeps this device in',
+    v1.ask('my_password', {'now': 'old password 1', 'new': 'new password 2'})[0] == 200 and v1.ask('list')[0] == 200,
+)
+late = 'ab' * 32
+json.dump(
+    {'user': 'vic', 'started': int(time.time()), 'v': was},
+    open(f"{DATA}/sessions/{hashlib.sha256(late.encode()).hexdigest()}.json", 'w'),
+)
+for f in glob.glob(DATA + '/sessions/*.json'):
+    os.chmod(f, 0o666)
+v3 = Browser('/staff/', '198.21.1.3')
+v3.jar['ort_staff'] = late
+check('a login checked against the old password does not work', v3.ask('list')[0] == 401 and v2.ask('list')[0] == 401)
+
+# --- the "known browser" pass must not outlive the password it was earned with
+rs = [Browser('/staff/', f'198.22.{i // 18}.1').login('vic', 'guess guess')[0] for i in range(108)]
+check(
+    'after a password change the old pass no longer skips the limit on guesses',
+    v2.login('vic', 'new password 2')[0] == 429,
+    rs[-2:],
+)
+check('the browser that changed it still does', v1.login('vic', 'new password 2')[0] == 200)
+
+# --- closing a repair ends every copy of the visit
+cu = Browser('/', '203.0.113.60')
+cu.code = cu.ask('open', {'number': t, 'email': "o'neil+fix@example.co.uk"}, code='1')[1]['code']
+copy = dict(cu.jar)
+check('the visit works', cu.ask('me')[1]['view'] is not None and cu.ask('leave', {})[0] == 200)
+thief = Browser('/', '203.0.113.61')
+thief.jar = copy
+check('a copy of the cookie stops working when the customer presses Close', thief.ask('me')[1]['view'] is None)
+
+# --- a stranger who knows a repair number cannot lock its owner out
+rs = [
+    Browser('/', f'203.0.114.{i // 13}').ask('open', {'number': t, 'email': 'wrong@example.com'}, code='1')[0] for i in range(39)
+]
+r = Browser('/', '203.0.113.62').ask('open', {'number': t, 'email': "o'neil+fix@example.co.uk"}, code='1')
+check(
+    '39 wrong guesses at one repair from three places, and its owner still gets in',
+    set(rs) == {404} and r[0] == 200,
+    (set(rs), r[0]),
+)
+
+# --- many photos at once
+cu = Browser('/', '203.0.113.63')
+cu.code = cu.ask('open', {'number': t, 'email': "o'neil+fix@example.co.uk"}, code='1')[1]['code']
+small = jpeg(200, 150)
+with ThreadPoolExecutor(8) as ex:
+    rs = list(ex.map(lambda _: cu.upload('upload', small)[0], range(30)))
+n = len([f for f in me.ask('get', query='&id=' + t)[1]['ticket']['files'] if f['from'] == 'customer'])
+check(f'30 photos sent at once: {n} kept, the limit is 20', n == 20 and rs.count(200) == 20, rs)
+check(
+    'and no stray files are left behind',
+    len([f for f in glob.glob(f'{DATA}/files/{t}/*') if not f.endswith('.thumb')])
+    == len(me.ask('get', query='&id=' + t)[1]['ticket']['files']),
+)
+
+# --- the owner's way back in cannot be held shut
+me.ask('user_add', {'name': 'res', 'pass': 'long enough 1', 'now': 'correct horse'})
+rs = [
+    Browser('/staff/', f'198.23.{i // 9}.1').ask('reset', {'code': 'x', 'name': 'res', 'pass': 'brand new pass'}, code='1')[0]
+    for i in range(72)
+]
+open(DATA + '/reset-login.txt', 'w').write('a-long-reset-code-1')
+os.chmod(DATA + '/reset-login.txt', 0o666)
+r = Browser('/staff/', '198.23.99.1').ask(
+    'reset', {'code': 'a-long-reset-code-1', 'name': 'res', 'pass': 'brand new pass'}, code='1'
+)
+check('72 junk reset attempts from eight places do not block the real one', set(rs) == {403} and r[0] == 200, (set(rs), r))
 
 log = open(DIR + '/php.log').read() if os.path.exists(DIR + '/php.log') else ''
 check('no PHP errors', not re.search(r'PHP (Fatal|Warning|Deprecated|Notice|Parse)|TypeError', log), log[-1200:])

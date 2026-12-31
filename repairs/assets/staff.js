@@ -760,7 +760,7 @@ const Staff = (function () {
   // The other files run just after this one, so wait for them.
   addEventListener("DOMContentLoaded", async () => {
     await load();
-    const id = decodeURIComponent(location.hash.slice(1));
+    const id = location.hash.slice(1);
     if (tickets.some((t) => t.id === id)) openTicket(id);
     const refresh = () => {
       if (document.visibilityState === "visible" && !drag) load();

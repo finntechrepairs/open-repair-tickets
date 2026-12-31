@@ -42,10 +42,9 @@
     autocomplete: "new-password",
     help: "At least " + BOOT.min + " characters",
   });
-  const data = field("Data folder", BOOT.data, {
-    required: true,
+  const data = field("Data folder (optional)", "", {
     spellcheck: "false",
-    help: "Where tickets and photos are kept. It must be outside your website, so leave this alone unless you know it is wrong.",
+    help: "Where tickets and photos are kept. Leave this empty and a new folder is made just outside your website. Fill it in only if your host tells you to use another place.",
   });
   const err = h("p", { class: "error", role: "alert" }),
     go = h("button", { class: "btn primary wide" }, "Set up");
