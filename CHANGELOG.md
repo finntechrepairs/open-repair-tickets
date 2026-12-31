@@ -1,5 +1,10 @@
 # Changes
 
+## 1.1.1
+
+- Added the **Algerian dinar** (DZD) to the currencies, which makes 22. Amounts show as `DZD 1,500`. The smallest card payment in dinars is DZD 200.
+- Stripe does not open accounts for businesses in Algeria (as of December 2026), so a shop there can use the dinar for quotes, bills and emails, but cannot take card payments through the app.
+
 ## 1.1.0
 
 The app now comes in **Spanish, French, German and Arabic** as well as English.

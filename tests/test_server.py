@@ -722,6 +722,34 @@ check(
     'another currency works',
     r[0] == 200 and fakes()['invoices'][rec(t4)[p]['invoice']]['currency'] == 'sek' and 'SEK 500' in mails()[-1]['text'],
 )
+S(currency='dzd')
+t7 = new(name='Dina', mail='dina@example.com')
+me.ask('save', {'id': t7, 'quote': '15000'})
+r = me.ask('move', {'id': t7, 'stage': 'quote_sent', 'email': True})
+q = opened(Browser('/', '203.0.113.78'), t7, 'dina@example.com')[1]['view']['quote']
+low = A('pay_ask', id=t7, kind='bill', pid=pid(), lines=[{'d': 'x', 'p': 19900}])
+p7 = pid()
+ok = A('pay_ask', id=t7, kind='bill', pid=p7, lines=[{'d': 'x', 'p': 1500000}])
+check(
+    'a card payment in dinars: DZD 199 is too little, DZD 15,000 goes to Stripe as dzd',
+    low[0] == 409
+    and 'DZD 200' in low[1]['error']
+    and ok[0] == 200
+    and fakes()['invoices'][rec(t7)[p7]['invoice']]['currency'] == 'dzd'
+    and 'DZD 15,000' in mails()[-1]['text'],
+    (low, ok[0]),
+)
+me.ask('move', {'id': t7, 'stage': 'diagnosing'})
+r = me.ask('move', {'id': t7, 'stage': 'quote_sent', 'email': True})
+check(
+    'a shop in Algerian dinars: the quote email, the customer page and the staff page all say DZD',
+    r[0] == 200
+    and 'DZD 15,000' in mails()[-1]['text']
+    and '£' not in mails()[-1]['text']
+    and q['shown'] == 'DZD 15,000'
+    and me.boot()['symbol'].strip() == 'DZD',
+    (r[0], mails()[-1]['text'][-300:], q, me.boot()['symbol']),
+)
 S(currency='usd')
 t5 = new(name='Uma', mail='uma@example.com')
 me.ask('save', {'id': t5, 'quote': '150'})

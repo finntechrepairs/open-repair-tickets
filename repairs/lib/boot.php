@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.1.0';
+const ORT_VERSION = '1.1.1';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -174,6 +174,9 @@ const ORT_CURRENCIES = [
     'myr' => ['RM', 500],
     'aed' => ['AED ', 500],
     'inr' => ['₹', 5000],
+    // Stripe has no dinar minimum of its own: the charge must be worth its minimum in the shop's payout
+    // currency, which was under 100 dinars in December 2026. 200 leaves room for the rate to move.
+    'dzd' => ['DZD ', 20000],
 ];
 
 function ort_defaults(): array {

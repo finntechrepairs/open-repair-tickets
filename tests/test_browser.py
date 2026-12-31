@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     fill(p, 'Your password', 'correct horse')
     cur = p.locator('label.field', has=p.locator('span', has_text='Currency')).first.locator('select')
     check(
-        'no currency is chosen to begin with, and there are 21', cur.input_value() == '' and cur.locator('option').count() == 22
+        'no currency is chosen to begin with, and there are 22', cur.input_value() == '' and cur.locator('option').count() == 23
     )
     p.click('text=Set up >> nth=-1')
     check(

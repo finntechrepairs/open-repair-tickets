@@ -307,6 +307,7 @@ var ORT_LANG = {
 "Malaysian ringgit": "الرينغيت الماليزي",
 "UAE dirham": "الدرهم الإماراتي",
 "Indian rupee": "الروبية الهندية",
+"Algerian dinar": "الدينار الجزائري",
 "For your pages, your customers' pages and the emails they get. You can change it later under Settings.": "لصفحاتك وصفحات عملائك والرسائل التي تصلهم. يمكنك تغييرها لاحقًا من الإعدادات.",
 "Setup code": "رمز الإعداد",
 "The one you put in config.php": "الرمز الذي وضعته في config.php",

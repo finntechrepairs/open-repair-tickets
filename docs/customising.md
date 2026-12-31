@@ -40,12 +40,13 @@ The new language then appears on the setup page and in Settings. If you have Pyt
 
 You choose your currency on the setup page. To change it, go to **Settings**, **Shop**, **Currency**. It is used for quotes, parts, bills and emails, on your pages and the customer's.
 
-The list has 21 currencies: British pound, euro, US, Canadian, Australian, New Zealand, Singapore and Hong Kong dollars, Swiss franc, Swedish krona, Norwegian krone, Danish krone, Polish zloty, Czech koruna, Romanian leu, Mexican peso, Brazilian real, South African rand, Malaysian ringgit, UAE dirham and Indian rupee.
+The list has 22 currencies: British pound, euro, US, Canadian, Australian, New Zealand, Singapore and Hong Kong dollars, Swiss franc, Swedish krona, Norwegian krone, Danish krone, Polish zloty, Czech koruna, Romanian leu, Mexican peso, Brazilian real, South African rand, Malaysian ringgit, UAE dirham, Indian rupee and Algerian dinar.
 
-Three things to know:
+Four things to know:
 
 - Changing the currency changes the symbol, not the numbers. A quote of 150 stays 150.
 - A card payment you have already asked for keeps the currency it was asked in.
+- A currency being on the list does not mean you can take card payments in your country. Stripe only opens accounts for businesses in [the countries it lists](https://stripe.com/global). In December 2026 that list did not include Algeria, for example, so a shop there can use the dinar for quotes, bills and emails, but not the card payments.
 - Currencies with no smaller unit, such as the Japanese yen, are not supported yet. To add another currency that has one, see [Changing the code](#changing-the-code), and if you take card payments check that [Stripe supports it](https://docs.stripe.com/currencies) and what its smallest payment is.
 
 ## Repair numbers

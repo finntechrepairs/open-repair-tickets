@@ -23,6 +23,7 @@
     myr: tr("Malaysian ringgit"),
     aed: tr("UAE dirham"),
     inr: tr("Indian rupee"),
+    dzd: tr("Algerian dinar"),
   };
   const language = field(tr("Language"), BOOT.language, {
     choices: Object.entries(BOOT.languages),
