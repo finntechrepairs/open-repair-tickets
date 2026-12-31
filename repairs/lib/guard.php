@@ -89,7 +89,7 @@ function limit(string $what, string $who, int $max, int $seconds): void {
         tidy_up(); // in case nobody has the ticket board open for a long time
     }
     if ($n > $max) {
-        throw new UserError('Too many attempts. Please wait a while and try again.', 429, 'limit');
+        throw new UserError(tr('Too many attempts. Please wait a while and try again.'), 429, 'limit');
     }
 }
 /** Tidy up: finished limits and old logins. */
@@ -127,10 +127,10 @@ function check_turnstile($token, string $action): void {
     ]);
     $j = json_decode((string) curl_exec($c), true);
     if (!is_array($j)) {
-        throw new UserError('The spam check is not answering. Please try again in a minute.', 503);
+        throw new UserError(tr('The spam check is not answering. Please try again in a minute.'), 503);
     }
     if (empty($j['success']) || ($j['action'] ?? $action) !== $action) {
-        throw new UserError('Please complete the spam check and try again.', 403, 'check');
+        throw new UserError(tr('Please complete the spam check and try again.'), 403, 'check');
     }
 }
 
@@ -152,26 +152,28 @@ final class Auth {
     public static function readName($v): string {
         $n = strtolower(line($v, 60));
         if (!preg_match('/^[a-z0-9][a-z0-9._@-]{1,59}$/', $n)) {
-            throw new UserError('A login name needs at least 2 characters: letters, numbers, dots, dashes, underscores or @.');
+            throw new UserError(
+                tr('A login name needs at least 2 characters: letters, numbers, dots, dashes, underscores or @.'),
+            );
         }
         return $n;
     }
     public static function checkPassword($p): string {
         if (!is_string($p) || mb_strlen($p) < self::MIN) {
-            throw new UserError('Use a password of at least ' . self::MIN . ' characters.');
+            throw new UserError(tr('Use a password of at least {0} characters.', self::MIN));
         }
         if (str_contains($p, "\0")) {
-            throw new UserError('That password has a character in it that cannot be used.');
+            throw new UserError(tr('That password has a character in it that cannot be used.'));
         }
         if (strlen($p) > 72) {
-            throw new UserError('That password is too long. Use up to 72 characters.');
+            throw new UserError(tr('That password is too long. Use up to 72 characters.'));
         }
         return password_hash($p, PASSWORD_DEFAULT);
     }
     public static function add(string $name, string $hash, string $role): void {
         ort_files()->change('users.json', function (&$u) use ($name, $hash, $role) {
             if (isset($u[$name])) {
-                throw new UserError('There is already a login with that name.', 409);
+                throw new UserError(tr('There is already a login with that name.'), 409);
             }
             // 'v' goes up when the password or two-step login changes. A login made for an earlier one stops working.
             $u[$name] = ['role' => $role, 'hash' => $hash, 'totp' => '', 'totp_last' => 0, 'created' => time(), 'v' => time()];
@@ -181,7 +183,7 @@ final class Auth {
     public static function save(string $name, array $changes, bool $endLogins = true): int {
         return ort_files()->change('users.json', function (&$u) use ($name, $changes, $endLogins) {
             if (!isset($u[$name])) {
-                throw new UserError('That login no longer exists.', 403, 'login');
+                throw new UserError(tr('That login no longer exists.'), 403, 'login');
             }
             $u[$name] = $changes + $u[$name];
             if ($endLogins && (isset($changes['hash']) || isset($changes['totp']))) {
@@ -193,11 +195,11 @@ final class Auth {
     /** For changes that could let somebody keep a login they borrowed: being logged in is not enough. */
     public static function confirm(string $name, $pass): void {
         if (!is_string($pass) || $pass === '') {
-            throw new UserError('Type your password to do that.', 403, 'confirm');
+            throw new UserError(tr('Type your password to do that.'), 403, 'confirm');
         }
         limit('my-password', $name, 60, 3600);
         if (!is_string($pass) || !password_verify(substr($pass, 0, 72), self::users()[$name]['hash'] ?? '')) {
-            throw new UserError('Your current password is not right.', 403);
+            throw new UserError(tr('Your current password is not right.'), 403);
         }
     }
     /** Check a login. Throws, saying as little as possible, unless it is right. */
@@ -219,20 +221,20 @@ final class Auth {
             password_hash($pass, PASSWORD_DEFAULT);
         }
         if (!$u || !password_verify($pass, $u['hash'])) {
-            throw new UserError('That login name or password is not right.', 403);
+            throw new UserError(tr('That login name or password is not right.'), 403);
         }
         if (password_needs_rehash($u['hash'], PASSWORD_DEFAULT)) {
             self::save($name, ['hash' => password_hash($pass, PASSWORD_DEFAULT)], false); // a newer PHP uses a stronger one
         }
         if ($u['totp'] !== '') {
             if (!is_string($code) || trim($code) === '') {
-                throw new UserError('Enter the 6-digit code from your authenticator app.', 403, 'code');
+                throw new UserError(tr('Enter the 6-digit code from your authenticator app.'), 403, 'code');
             }
             limit('login-code', $name, 10, 3600); // somebody who knows the password must not get to guess for long
             ort_files()->change('users.json', function (&$all) use ($name, $code) {
                 $step = self::totpStep($all[$name]['totp'], $code);
                 if ($step === null || $step <= $all[$name]['totp_last']) {
-                    throw new UserError('That code is not right. Wait for the next one and try again.', 403, 'code');
+                    throw new UserError(tr('That code is not right. Wait for the next one and try again.'), 403, 'code');
                 }
                 $all[$name]['totp_last'] = $step; // each code works once
             });
@@ -261,7 +263,10 @@ final class Auth {
         return substr(ort_sign("known|$name|$hash"), 0, 32);
     }
     private static function remember(string $name): void {
-        send_cookie(self::KNOWN, self::knownCode($name, self::users()[$name]['hash']), 400 * 86400, base_path(0) . '/');
+        $u = self::users()[$name] ?? null; // the login may have been removed a moment ago
+        if ($u) {
+            send_cookie(self::KNOWN, self::knownCode($name, $u['hash']), 400 * 86400, base_path(0) . '/');
+        }
     }
     private static function known(string $name): bool {
         $c = $_COOKIE[self::KNOWN] ?? '';

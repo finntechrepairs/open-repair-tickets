@@ -2,63 +2,71 @@
 "use strict";
 (function () {
   const names = {
-    gbp: "British pound",
-    eur: "Euro",
-    usd: "US dollar",
-    cad: "Canadian dollar",
-    aud: "Australian dollar",
-    nzd: "New Zealand dollar",
-    sgd: "Singapore dollar",
-    hkd: "Hong Kong dollar",
-    chf: "Swiss franc",
-    sek: "Swedish krona",
-    nok: "Norwegian krone",
-    dkk: "Danish krone",
-    pln: "Polish zloty",
-    czk: "Czech koruna",
-    ron: "Romanian leu",
-    mxn: "Mexican peso",
-    brl: "Brazilian real",
-    zar: "South African rand",
-    myr: "Malaysian ringgit",
-    aed: "UAE dirham",
-    inr: "Indian rupee",
+    gbp: tr("British pound"),
+    eur: tr("Euro"),
+    usd: tr("US dollar"),
+    cad: tr("Canadian dollar"),
+    aud: tr("Australian dollar"),
+    nzd: tr("New Zealand dollar"),
+    sgd: tr("Singapore dollar"),
+    hkd: tr("Hong Kong dollar"),
+    chf: tr("Swiss franc"),
+    sek: tr("Swedish krona"),
+    nok: tr("Norwegian krone"),
+    dkk: tr("Danish krone"),
+    pln: tr("Polish zloty"),
+    czk: tr("Czech koruna"),
+    ron: tr("Romanian leu"),
+    mxn: tr("Mexican peso"),
+    brl: tr("Brazilian real"),
+    zar: tr("South African rand"),
+    myr: tr("Malaysian ringgit"),
+    aed: tr("UAE dirham"),
+    inr: tr("Indian rupee"),
   };
-  const code = field("Setup code", "", { required: true, autocomplete: "off", help: "The one you put in config.php" });
-  const shop = field("Shop name", "", { required: true, maxlength: 80 });
-  const email = field("Shop email address", "", {
+  const language = field(tr("Language"), BOOT.language, {
+    choices: Object.entries(BOOT.languages),
+    help: tr("For your pages, your customers' pages and the emails they get. You can change it later under Settings."),
+  });
+  language.box.addEventListener("change", () => location.replace("?lang=" + encodeURIComponent(language.box.value)));
+  const code = field(tr("Setup code"), "", { required: true, autocomplete: "off", help: tr("The one you put in config.php") });
+  const shop = field(tr("Shop name"), "", { required: true, maxlength: 80 });
+  const email = field(tr("Shop email address"), "", {
     type: "email",
     required: true,
-    help: "Alerts come here, and customers' replies go here",
+    help: tr("Alerts come here, and customers' replies go here"),
   });
   // Nothing is chosen to begin with, so no shop ends up in the wrong currency by leaving this alone.
-  const currency = field("Currency", "", {
+  const currency = field(tr("Currency"), "", {
     required: true,
-    choices: [["", "Choose your currency"]].concat(
+    choices: [["", tr("Choose your currency")]].concat(
       Object.keys(BOOT.currencies)
         .map((c) => [c, names[c] + " (" + c.toUpperCase() + ", " + BOOT.currencies[c] + ")"])
         .sort((a, b) => a[1].localeCompare(b[1])),
     ),
-    help: "Shown on quotes, bills and emails. You can change it later under Settings.",
+    help: tr("Shown on quotes, bills and emails. You can change it later under Settings."),
   });
-  const name = field("Your login name", "", { required: true, autocomplete: "username", autocapitalize: "none" });
-  const pass = field("Your password", "", {
+  const name = field(tr("Your login name"), "", { required: true, autocomplete: "username", autocapitalize: "none" });
+  const pass = field(tr("Your password"), "", {
     type: "password",
     required: true,
     minlength: BOOT.min,
     autocomplete: "new-password",
-    help: "At least " + BOOT.min + " characters",
+    help: tr("At least {0} characters", BOOT.min),
   });
-  const data = field("Data folder (optional)", "", {
+  const data = field(tr("Data folder (optional)"), "", {
     spellcheck: "false",
-    help: "Where tickets and photos are kept. Leave this empty and a new folder is made just outside your website. Fill it in only if your host tells you to use another place.",
+    help: tr(
+      "Where tickets and photos are kept. Leave this empty and a new folder is made just outside your website. Fill it in only if your host tells you to use another place.",
+    ),
   });
   const err = h("p", { class: "error", role: "alert" }),
-    go = h("button", { class: "btn primary wide" }, "Set up");
+    go = h("button", { class: "btn primary wide" }, tr("Set up"));
   const form = h(
     "form",
     { class: "panel narrow" },
-    h("h1", null, "Set up your repair tickets"),
+    h("h1", null, tr("Set up your repair tickets")),
+    language,
     code,
     shop,
     email,
@@ -67,7 +75,7 @@
     pass,
     data,
     !BOOT.photos &&
-      h("p", { class: "muted" }, 'This server has no "gd" extension, so photos will work but without small previews.'),
+      h("p", { class: "muted" }, tr('This server has no "gd" extension, so photos will work but without small previews.')),
     go,
     err,
   );
@@ -81,6 +89,7 @@
         shop: shop.box.value,
         email: email.box.value,
         currency: currency.box.value,
+        language: language.box.value,
         name: name.box.value,
         pass: pass.box.value,
         data: data.box.value,
@@ -89,10 +98,10 @@
       });
       if (j.saved) return location.replace("../staff/");
       empty(form).append(
-        h("h1", null, "One last step"),
-        h("p", null, "The web server is not allowed to change config.php. Replace everything in that file with this:"),
+        h("h1", null, tr("One last step")),
+        h("p", null, tr("The web server is not allowed to change config.php. Replace everything in that file with this:")),
         h("pre", null, j.config),
-        h("p", null, h("a", { class: "btn primary wide", href: "../staff/" }, "I've done that")),
+        h("p", null, h("a", { class: "btn primary wide", href: "../staff/" }, tr("I've done that"))),
       );
     } catch (x) {
       err.textContent = x.message;

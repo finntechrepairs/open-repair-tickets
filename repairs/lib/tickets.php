@@ -22,6 +22,26 @@ final class Tickets {
     const FINISHED = ['completed', 'cancelled'];
     const PART_STATES = ['needed' => 'Needed', 'ordered' => 'Ordered', 'received' => 'Received', 'fitted' => 'Fitted'];
     const PRIORITIES = ['low' => 'Low', 'normal' => 'Normal', 'high' => 'High', 'urgent' => 'Urgent'];
+    /** The same lists in the shop's language. */
+    public static function partStates(): array {
+        return ['needed' => tr('Needed'), 'ordered' => tr('Ordered'), 'received' => tr('Received'), 'fitted' => tr('Fitted')];
+    }
+    public static function priorities(): array {
+        return ['low' => tr('Low'), 'normal' => tr('Normal'), 'high' => tr('High'), 'urgent' => tr('Urgent')];
+    }
+    /** The names a new shop's stages start with. The shop can rename them in Settings. */
+    public static function stages(): array {
+        return [
+            'received' => tr('Received'),
+            'diagnosing' => tr('Diagnosing'),
+            'quote_sent' => tr('Quote sent'),
+            'awaiting_parts' => tr('Awaiting parts'),
+            'in_progress' => tr('In progress'),
+            'ready' => tr('Ready'),
+            'completed' => tr('Completed'),
+            'cancelled' => tr('Cancelled'),
+        ];
+    }
     /** Letters and numbers that are hard to mix up when read out. */
     const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
     const PATTERN = '[A-Z0-9]{2,6}-[A-HJKMNP-Z2-9]{6}';
@@ -92,7 +112,7 @@ final class Tickets {
                 ],
                 $details,
             );
-            self::log($t, 'system', $t['source'] === 'form' ? 'Sent in by the customer' : 'Ticket created', $by);
+            self::log($t, 'system', $t['source'] === 'form' ? tr('Sent in by the customer') : tr('Ticket created'), $by);
             $this->files->write("tickets/$id.json", $t);
             return $t;
         });
@@ -100,12 +120,12 @@ final class Tickets {
     /** Change a ticket. $fn gets it by reference; throw from inside $fn to change nothing. */
     public function change($id, callable $fn): array {
         if (!self::validId($id)) {
-            throw new UserError('That ticket was not found', 404);
+            throw new UserError(tr('That ticket was not found'), 404);
         }
         return $this->files->locked("ticket-$id", function () use ($id, $fn) {
             $t = $this->get($id);
             if (!$t) {
-                throw new UserError('That ticket was not found', 404);
+                throw new UserError(tr('That ticket was not found'), 404);
             }
             $before = $t;
             $fn($t);
@@ -209,18 +229,18 @@ final class Tickets {
     /** Check an uploaded file by what is in it, and store it under a made-up name. */
     private function store(string $id, $up, string $from, int $maxMb): array {
         if (!is_array($up) || is_array($up['error'] ?? null)) {
-            throw new UserError('No file arrived. It may be larger than this website allows.', 413);
+            throw new UserError(tr('No file arrived. It may be larger than this website allows.'), 413);
         }
         if (in_array($up['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || $up['size'] > $maxMb * 1048576) {
-            throw new UserError("That file is too big. The limit is $maxMb MB.", 413);
+            throw new UserError(tr('That file is too big. The limit is {0} MB.', $maxMb), 413);
         }
         if ($up['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($up['tmp_name'])) {
-            throw new UserError('The file did not arrive in one piece. Please try again.');
+            throw new UserError(tr('The file did not arrive in one piece. Please try again.'));
         }
         // Some hosts switch this function off. Then there is nothing to check.
         $free = function_exists('disk_free_space') ? (@disk_free_space($this->files->path('')) ?: PHP_INT_MAX) : PHP_INT_MAX;
         if ($free < 200 * 1048576) {
-            throw new UserError('This website is almost out of space, so it cannot take files at the moment.', 507);
+            throw new UserError(tr('This website is almost out of space, so it cannot take files at the moment.'), 507);
         }
         $mime = (new finfo(FILEINFO_MIME_TYPE))->file($up['tmp_name']) ?: '';
         $images = [
@@ -242,8 +262,8 @@ final class Tickets {
         if (!$ext) {
             throw new UserError(
                 $from === 'staff'
-                    ? 'That kind of file is not allowed. Use photos, PDF, text or zip files.'
-                    : 'Please send photos only: JPEG, PNG, WebP or HEIC.',
+                    ? tr('That kind of file is not allowed. Use photos, PDF, text or zip files.')
+                    : tr('Please send photos only: JPEG, PNG, WebP or HEIC.'),
                 415,
             );
         }
@@ -273,7 +293,7 @@ final class Tickets {
             return $this->change($id, function (&$t) use ($f, $from, $note, $by, $most) {
                 // Counted here, while nobody else can change the ticket, so several at once cannot pass the limit.
                 if ($most && count(array_filter($t['files'], fn($x) => $x['from'] === $from)) >= $most) {
-                    throw new UserError("You have reached the limit of $most photos for this repair.", 409, 'full');
+                    throw new UserError(tr('You have reached the limit of {0} photos for this repair.', $most), 409, 'full');
                 }
                 $t['files'][] = $f;
                 self::log($t, $from === 'customer' ? 'customer' : 'system', $note . $f['name'], $by);

@@ -830,6 +830,94 @@ s = time.time() - s
 check(f'{len(r[1]["tickets"])} tickets listed in {s:.2f}s', len(r[1]['tickets']) > N and s < 3)
 me.ask('logout', {})
 check('logged out', me.ask('list')[0] == 401)
+# ============ languages ============
+page = lambda path, **h: Browser(path, '203.0.113.90').go(headers=h)[1]['raw']
+check('pages say they are in English', '<html lang="en" dir="ltr"' in page('/') and 'assets/lang/' not in page('/'))
+me = Browser('/staff/', '203.0.113.92')
+me.login('alex', 'brand new pass')
+S = lambda **k: me.ask('settings_save', k)
+names = me.ask('settings', {})[1]['languages']
+check(
+    'Settings offers the languages',
+    names == {'en': 'English', 'ar': 'العربية', 'de': 'Deutsch', 'es': 'Español', 'fr': 'Français'},
+    names,
+)
+check('a language the app does not have is refused', S(language='xx')[0] == 400 and S(language='../x')[0] == 400)
+was = read('settings')
+r = S(language='es')
+now = read('settings')
+english = {
+    'labels': {
+        'received': 'Received',
+        'diagnosing': 'Diagnosing',
+        'quote_sent': 'Quote sent',
+        'awaiting_parts': 'Awaiting parts',
+        'in_progress': 'In progress',
+        'ready': 'Ready',
+        'completed': 'Completed',
+        'cancelled': 'Cancelled',
+    },
+    'devices': ['Phone', 'Tablet', 'Laptop', 'Desktop PC', 'Graphics card', 'Games console', 'Something else'],
+    'returns': ['I will collect it', 'Post it back to me'],
+    'fee_label': 'Diagnostic fee',
+}
+spanish = {
+    'labels': {
+        'received': 'Recibido',
+        'diagnosing': 'En diagnóstico',
+        'quote_sent': 'Presupuesto enviado',
+        'awaiting_parts': 'Esperando piezas',
+        'in_progress': 'En curso',
+        'ready': 'Listo',
+        'completed': 'Completado',
+        'cancelled': 'Cancelado',
+    },
+    'devices': ['Teléfono', 'Tableta', 'Portátil', 'PC de sobremesa', 'Tarjeta gráfica', 'Videoconsola', 'Otra cosa'],
+    'returns': ['Lo recogeré yo', 'Enviádmelo por correo'],
+    'fee_label': 'Tarifa de diagnóstico',
+}
+untouched = [k for k in english if was.get(k, english[k]) == english[k]]
+check(
+    'changing to Spanish turns the lists the shop never changed Spanish too',
+    r[0] == 200 and untouched and all(now[k] == spanish[k] for k in untouched),
+    (untouched, {k: now.get(k) for k in untouched}),
+)
+check(
+    'and leaves a list the shop had changed',
+    all(now.get(k) == was.get(k) for k in english if k not in untouched),
+    [k for k in english if k not in untouched],
+)
+h = page('/')
+check(
+    'the customer page is Spanish and loads the Spanish wording',
+    '<html lang="es" dir="ltr"' in h and 'assets/lang/es.js?v=' in h and 'Mi reparación |' in h,
+)
+r = Browser('/', '203.0.113.91').ask('open', {'number': 'FIX-AAAAAA', 'email': 'nobody@example.com'}, code='1')
+check('errors come in Spanish', r[0] == 404 and r[1]['error'].startswith('Esos datos no coinciden'), r)
+t6 = new(name='Eva', mail='eva@example.com')
+me.ask('save', {'id': t6, 'quote': '80'})
+n = len(mails())
+me.ask('move', {'id': t6, 'stage': 'quote_sent', 'email': True})
+m = mails()[-1]
+check(
+    'and so do emails to the customer',
+    len(mails()) == n + 1
+    and 'Hola Eva:' in m['text']
+    and 'está ahora en: ' + now['labels']['quote_sent'] in m['text']
+    and 'Tu presupuesto: £80' in m['text']
+    and m['subject'].startswith('Tu reparación '),
+    m,
+)
+check('the history is written in Spanish', me.ask('get', query='&id=' + t6)[1]['ticket']['history'][0]['text'] == 'Ticket creado')
+S(language='ar')
+h = page('/')
+check('Arabic pages read right to left', '<html lang="ar" dir="rtl"' in h and 'assets/lang/ar.js?v=' in h)
+S(language='en')
+now = read('settings')
+check('back to English, lists and all', all(now[k] == english[k] for k in untouched) and '<html lang="en"' in page('/'))
+exec(open('test_languages.py').read().replace('failed', 'lang_failed'))
+check('every language file is complete', lang_failed == 0)
+
 log = re.sub(r'.*POST Content-Length of.*\n', '', open(DIR + '/php.log').read()) if os.path.exists(DIR + '/php.log') else ''
 check(
     'no PHP errors, and no keys in the log',

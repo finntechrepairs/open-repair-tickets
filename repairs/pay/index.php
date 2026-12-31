@@ -8,14 +8,14 @@ require dirname(__DIR__) . '/lib/boot.php';
 require dirname(__DIR__) . '/lib/pay.php';
 page_headers();
 if (!ort_ready()) {
-    notice('Not set up yet', 'This website is not ready.', 503, 1);
+    notice(tr('Not set up yet'), tr('This website is not ready.'), 503, 1);
 }
 
-$say = fn(int $code, string $title, string $text) => notice($title, $text, $code, 1, 'View my repair', '../');
+$say = fn(int $code, string $title, string $text) => notice($title, $text, $code, 1, tr('View my repair'), '../');
 $gone = fn(string $t) => $say(
     410,
-    'This request was cancelled',
-    "You don't need to pay it. If you were expecting to pay something for $t, look for a newer email from us.",
+    tr('This request was cancelled'),
+    tr("You don't need to pay it. If you were expecting to pay something for {0}, look for a newer email from us.", $t),
 );
 try {
     limit('pay', visitor(), 60, 600);
@@ -23,8 +23,10 @@ try {
     if (!$f) {
         $say(
             404,
-            'Payment link not found',
-            "Check you have the whole link from the email. If it still doesn't work, reply to that email and we'll send you a new one.",
+            tr('Payment link not found'),
+            tr(
+                "Check you have the whole link from the email. If it still doesn't work, reply to that email and we'll send you a new one.",
+            ),
         );
     }
     [$t, $i] = $f;
@@ -35,10 +37,14 @@ try {
     $i = $r['item'];
 } catch (Throwable $e) {
     if ($e instanceof UserError && $e->kind === 'limit') {
-        $say(429, 'Please wait a moment', $e->getMessage());
+        $say(429, tr('Please wait a moment'), $e->getMessage());
     }
     error_log(ORT_NAME . ' payment link: ' . $e->getMessage());
-    $say(503, "The payment page isn't available", 'Nothing has been charged. Please try the link again in a few minutes.');
+    $say(
+        503,
+        tr("The payment page isn't available"),
+        tr('Nothing has been charged. Please try the link again in a few minutes.'),
+    );
 }
 if ($r['url'] !== '') {
     header('Location: ' . $r['url'], true, 303);
@@ -47,10 +53,10 @@ if ($r['url'] !== '') {
 $amt = money($i['amount'], $i['currency']);
 if ($i['state'] === 'paid') {
     $i['refunded'] >= $i['amount']
-        ? $say(200, 'This has been refunded', "Your $amt payment for $t has been refunded.")
-        : $say(200, 'This has been paid', "Thank you. Your $amt payment for $t has been received.");
+        ? $say(200, tr('This has been refunded'), tr('Your {0} payment for {1} has been refunded.', $amt, $t))
+        : $say(200, tr('This has been paid'), tr('Thank you. Your {0} payment for {1} has been received.', $amt, $t));
 }
 if ($i['state'] === 'void') {
     $gone($t);
 }
-$say(503, "The payment page isn't available", 'Nothing has been charged. Please try the link again in a few minutes.');
+$say(503, tr("The payment page isn't available"), tr('Nothing has been charged. Please try the link again in a few minutes.'));

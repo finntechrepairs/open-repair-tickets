@@ -13,6 +13,7 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - Photos and files, private notes and a full history
 - Emails to the customer when you change the stage, send a quote or write to them
 - Your own currency, from a list of 21: pounds, euros, dollars and more
+- In English, Spanish, French, German or Arabic, for you and your customers
 - Logins for staff, with optional two-step login
 
 **For your customers**
@@ -65,7 +66,7 @@ The [install guide](docs/install.md) goes through each step.
 
 - It is made for one shop. In testing the board opened quickly with 2,000 tickets.
 - It does not work out VAT or sales tax, so check it fits if you have to charge tax. See [Card payments](docs/stripe.md#tax).
-- It is in English only.
+- It comes in English, Spanish, French, German and Arabic. Only the English was written by a person: the other four are machine translations that no native speaker has checked yet, so [corrections are welcome](docs/customising.md#language). The guides are in English.
 - Take regular backups. They are yours to make: [how to back up](docs/privacy-and-security.md#backups).
 
 ## Helping out

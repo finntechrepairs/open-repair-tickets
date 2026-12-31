@@ -18,6 +18,6 @@ if ($api !== '') {
 $me = Auth::current();
 $s = setting();
 if (!$me) {
-    page('Log in | ' . $s['shop_name'], ['common.js', 'login.js'], ['shop' => $s['shop_name'], 'min' => Auth::MIN], 1);
+    page(tr('Log in') . ' | ' . $s['shop_name'], ['common.js', 'login.js'], ['shop' => $s['shop_name'], 'min' => Auth::MIN], 1);
 }
-page('Repair tickets | ' . $s['shop_name'], ['common.js', 'staff.js', 'payments.js', 'settings.js'], staff_boot($me), 1);
+page(tr('Repair tickets') . ' | ' . $s['shop_name'], ['common.js', 'staff.js', 'payments.js', 'settings.js'], staff_boot($me), 1);

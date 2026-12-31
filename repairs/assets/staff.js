@@ -18,7 +18,7 @@ const Staff = (function () {
       draw();
     } catch (e) {
       if (e.kind === "login") return location.reload();
-      if (!tickets.length) empty(main).append(h("p", { class: "blank" }, e.message, " ", button("Try again", load)));
+      if (!tickets.length) empty(main).append(h("p", { class: "blank" }, e.message, " ", button(tr("Try again"), load)));
       else oops(e);
     }
   }
@@ -48,29 +48,38 @@ const Staff = (function () {
         (!q || (t.id + " " + t.name + " " + t.device + " " + t.fault).toLowerCase().includes(q)),
     );
   }
-  const dayMonth = (d) => new Date(d + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const dayMonth = (d) => new Date(d + "T12:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
   function tags(t) {
     return [
-      t.waiting && h("span", { class: "tag hot" }, "New from customer"),
-      t.decision && h("span", { class: "tag " + (t.decision === "approved" ? "good" : "bad") }, "Quote " + t.decision),
+      t.waiting && h("span", { class: "tag hot" }, tr("New from customer")),
+      t.decision &&
+        h(
+          "span",
+          { class: "tag " + (t.decision === "approved" ? "good" : "bad") },
+          t.decision === "approved" ? tr("Quote approved") : tr("Quote declined"),
+        ),
       t.due &&
         !finished(t.stage) &&
-        h("span", { class: "tag " + (t.late ? "bad" : "warn") }, (t.late ? "Late: " : "Due ") + dayMonth(t.due)),
+        h(
+          "span",
+          { class: "tag " + (t.late ? "bad" : "warn") },
+          (t.late ? tr("Late:") + " " : tr("Due") + " ") + dayMonth(t.due),
+        ),
       ...t.pay.map(([text, paid]) => h("span", { class: "tag " + (paid ? "good" : "warn") }, text)),
-      t.parts > 0 && h("span", { class: "tag" }, t.parts + (t.parts === 1 ? " part" : " parts")),
-      t.files > 0 && h("span", { class: "tag" }, t.files + (t.files === 1 ? " file" : " files")),
+      t.parts > 0 && h("span", { class: "tag" }, t.parts === 1 ? tr("1 part") : tr("{0} parts", t.parts)),
+      t.files > 0 && h("span", { class: "tag" }, t.files === 1 ? tr("1 file") : tr("{0} files", t.files)),
     ];
   }
   function draw() {
     const list = visible(),
       late = tickets.filter((t) => t.late && !t.archived).length;
-    $("#count").textContent = tickets.filter((t) => !t.archived && !finished(t.stage)).length + " open";
-    $("#late").textContent = "Late " + late;
+    $("#count").textContent = tr("{0} open", tickets.filter((t) => !t.archived && !finished(t.stage)).length);
+    $("#late").textContent = tr("Late {0}", late);
     $("#late").hidden = !late && !show.late;
     const at = main.firstChild && [main.firstChild.scrollLeft, main.firstChild.scrollTop];
     empty(main).append(
       !tickets.length
-        ? h("p", { class: "blank" }, "No tickets yet. Press New ticket to add your first repair.")
+        ? h("p", { class: "blank" }, tr("No tickets yet. Press New ticket to add your first repair."))
         : view === "list" || show.archived
           ? table(list)
           : board(list),
@@ -90,7 +99,7 @@ const Staff = (function () {
           "section",
           { class: "col", "data-stage": k },
           h("h2", null, label, h("span", null, mine.length)),
-          h("div", { class: "cards" }, mine.map(card), !mine.length && h("p", { class: "blank" }, "Nothing here")),
+          h("div", { class: "cards" }, mine.map(card), !mine.length && h("p", { class: "blank" }, tr("Nothing here"))),
         );
       }),
     );
@@ -116,7 +125,7 @@ const Staff = (function () {
         h("span", null, t.id),
         ["high", "urgent"].includes(t.priority) && h("span", { class: "prio" }, BOOT.priorities[t.priority]),
       ),
-      h("b", null, t.device || "No device yet"),
+      h("b", null, t.device || tr("No device yet")),
       t.name && h("div", { class: "small muted" }, t.name),
       h("div", { class: "tags" }, tags(t)),
     );
@@ -136,7 +145,7 @@ const Staff = (function () {
               h(
                 "tr",
                 null,
-                ["Repair", "Device", "Customer", "Stage", ""].map((x) => h("th", null, x)),
+                [tr("Repair"), tr("Device"), tr("Customer"), tr("Stage"), ""].map((x) => h("th", null, x)),
               ),
             ),
             h(
@@ -154,7 +163,7 @@ const Staff = (function () {
                     },
                   },
                   h("td", null, t.id),
-                  h("td", null, t.device || "No device yet"),
+                  h("td", null, t.device || tr("No device yet")),
                   h("td", null, t.name),
                   h("td", null, BOOT.stages[t.stage]),
                   h("td", null, h("div", { class: "tags" }, tags(t))),
@@ -162,7 +171,7 @@ const Staff = (function () {
               ),
             ),
           )
-        : h("p", { class: "blank" }, "Nothing matches."),
+        : h("p", { class: "blank" }, tr("Nothing matches.")),
     );
   }
 
@@ -217,7 +226,7 @@ const Staff = (function () {
 
   /* ---- the side panel ---- */
   function sidePanel(small, title, ...kids) {
-    const x = h("button", { type: "button", class: "x", "aria-label": "Close", onclick: close }, "×");
+    const x = h("button", { type: "button", class: "x", "aria-label": tr("Close"), onclick: close }, "×");
     const body = h("div", { class: "panel-body" }, ...kids);
     empty(panel).append(
       h("div", { class: "scrim", onclick: close }),
@@ -268,8 +277,8 @@ const Staff = (function () {
     const t = open,
       at = keepPlace ? $(".panel-body", panel)?.scrollTop : 0;
     const body = sidePanel(
-      t.id + (t.source === "form" ? ", sent in by the customer" : ", added by staff"),
-      (t.device.type + " " + t.device.model).trim() || "New repair",
+      t.id + (t.source === "form" ? tr(", sent in by the customer") : tr(", added by staff")),
+      (t.device.type + " " + t.device.model).trim() || tr("New repair"),
       stageBox(t),
       detailsBox(t),
       moneyBox(t),
@@ -286,7 +295,7 @@ const Staff = (function () {
     const stage = h(
       "select",
       {
-        "aria-label": "Stage",
+        "aria-label": tr("Stage"),
         onchange: () => {
           const to = stage.value;
           stage.value = t.status;
@@ -297,8 +306,10 @@ const Staff = (function () {
     );
     const prio = h(
       "select",
-      { "aria-label": "Priority", onchange: () => act(prio, "save", { priority: prio.value }, "Saved") },
-      Object.entries(BOOT.priorities).map(([k, v]) => h("option", { value: k, selected: k === t.priority }, v + " priority")),
+      { "aria-label": tr("Priority"), onchange: () => act(prio, "save", { priority: prio.value }, tr("Saved")) },
+      Object.entries(BOOT.priorities).map(([k, v]) =>
+        h("option", { value: k, selected: k === t.priority }, tr("{0} priority", v)),
+      ),
     );
     stage.value = t.status;
     prio.value = t.priority;
@@ -311,7 +322,9 @@ const Staff = (function () {
         h(
           "p",
           { class: "banner " + (t.decision.what === "approved" ? "good" : "bad") },
-          "The customer " + t.decision.what + " the quote of " + money(t.decision.amount) + " on " + day(t.decision.ts) + ".",
+          t.decision.what === "approved"
+            ? tr("The customer approved the quote of {0} on {1}.", money(t.decision.amount), day(t.decision.ts))
+            : tr("The customer declined the quote of {0} on {1}.", money(t.decision.amount), day(t.decision.ts)),
         ),
     );
   }
@@ -322,8 +335,8 @@ const Staff = (function () {
     if (!slot || to === t.status) return;
     const note = h("textarea", {
       rows: 3,
-      "aria-label": "Note for the customer",
-      placeholder: "Add a note (optional). The customer can see it.",
+      "aria-label": tr("Note for the customer"),
+      placeholder: tr("Add a note (optional). The customer can see it."),
     });
     const go = (email) => async (e) => {
       const j = await act(e.target, "move", { stage: to, note: note.value, email });
@@ -331,8 +344,8 @@ const Staff = (function () {
         const last = j.ticket.history.at(-1);
         toast(
           email && last.emailed === false
-            ? "Moved, but the email did not send. Check your email settings."
-            : "Moved to " + BOOT.stages[to],
+            ? tr("Moved, but the email did not send. Check your email settings.")
+            : tr("Moved to {0}", BOOT.stages[to]),
           email && last.emailed === false,
         );
       }
@@ -341,22 +354,22 @@ const Staff = (function () {
       h(
         "div",
         { class: "ask" },
-        h("b", null, "Move to " + BOOT.stages[to] + "?"),
+        h("b", null, tr("Move to {0}?", BOOT.stages[to])),
         to === "quote_sent" &&
           h(
             "p",
             { class: "small muted" },
             t.quote == null
-              ? "Fill in the quoted price first, under Parts and cost."
-              : "The customer will see the price of " + money(t.quote) + " and can approve or decline it.",
+              ? tr("Fill in the quoted price first, under Parts and cost.")
+              : tr("The customer will see the price of {0} and can approve or decline it.", money(t.quote)),
           ),
         note,
         h(
           "div",
           { class: "row" },
-          t.customer.email && button("Move and email them", go(true), "primary"),
-          button(t.customer.email ? "Move only" : "Move", go(false), t.customer.email ? "" : "primary"),
-          button("Cancel", () => empty(slot)),
+          t.customer.email && button(tr("Move and email them"), go(true), "primary"),
+          button(t.customer.email ? tr("Move only") : tr("Move"), go(false), t.customer.email ? "" : "primary"),
+          button(tr("Cancel"), () => empty(slot)),
         ),
       ),
     );
@@ -365,18 +378,18 @@ const Staff = (function () {
   }
 
   function detailFields(t) {
-    const pick = (list, now) => [["", "Choose…"], ...[...new Set([...list, now])].filter(Boolean).map((x) => [x, x])];
+    const pick = (list, now) => [["", tr("Choose…")], ...[...new Set([...list, now])].filter(Boolean).map((x) => [x, x])];
     const f = {
-      name: field("Customer name", t.customer.name, { maxlength: 120 }),
-      email: field("Email", t.customer.email, { type: "email" }),
-      phone: field("Phone", t.customer.phone, { type: "tel", maxlength: 40 }),
-      type: field("Device", t.device.type, { choices: pick(BOOT.devices, t.device.type) }),
-      model: field("Make and model", t.device.model, { maxlength: 160 }),
-      serial: field("Serial number", t.device.serial, { maxlength: 80 }),
-      due: field("Due", t.due, { type: "date" }),
-      fault: field("What's wrong", t.fault, { area: true, rows: 4 }),
-      return: field("How it goes back", t.return, { choices: pick(BOOT.returns, t.return) }),
-      value: field("Worth about", plain(t.value), { inputmode: "decimal", placeholder: BOOT.symbol.trim() }),
+      name: field(tr("Customer name"), t.customer.name, { maxlength: 120 }),
+      email: field(tr("Email"), t.customer.email, { type: "email" }),
+      phone: field(tr("Phone"), t.customer.phone, { type: "tel", maxlength: 40 }),
+      type: field(tr("Device"), t.device.type, { choices: pick(BOOT.devices, t.device.type) }),
+      model: field(tr("Make and model"), t.device.model, { maxlength: 160 }),
+      serial: field(tr("Serial number"), t.device.serial, { maxlength: 80 }),
+      due: field(tr("Due"), t.due, { type: "date" }),
+      fault: field(tr("What's wrong"), t.fault, { area: true, rows: 4 }),
+      return: field(tr("How it goes back"), t.return, { choices: pick(BOOT.returns, t.return) }),
+      value: field(tr("Worth about"), plain(t.value), { inputmode: "decimal", placeholder: BOOT.symbol.trim() }),
     };
     f.read = () =>
       Object.fromEntries(
@@ -397,9 +410,9 @@ const Staff = (function () {
   function detailsBox(t) {
     const f = detailFields(t);
     return box(
-      "Customer and device",
+      tr("Customer and device"),
       ...f.layout,
-      button("Save details", (e) => act(e.target, "save", f.read(), "Saved"), "primary"),
+      button(tr("Save details"), (e) => act(e.target, "save", f.read(), tr("Saved")), "primary"),
     );
   }
   function newTicket() {
@@ -407,12 +420,14 @@ const Staff = (function () {
     const f = detailFields({ customer: {}, device: {}, value: null });
     const tell = h("input", { type: "checkbox", checked: true });
     const go = button(
-      "Create ticket",
+      tr("Create ticket"),
       () =>
         busy(go, async () => {
           const j = await ask("create", { ...f.read(), welcome: tell.checked });
           toast(
-            j.emailed === false ? "Created, but the email did not send. Check your email settings." : "Created " + j.ticket.id,
+            j.emailed === false
+              ? tr("Created, but the email did not send. Check your email settings.")
+              : tr("Created {0}", j.ticket.id),
             j.emailed === false,
           );
           open = j.ticket;
@@ -423,9 +438,14 @@ const Staff = (function () {
       "primary",
     );
     sidePanel(
-      "Repair tickets",
-      "New ticket",
-      box("Customer and device", ...f.layout, h("label", { class: "tick" }, tell, "Email the customer their repair number"), go),
+      tr("Repair tickets"),
+      tr("New ticket"),
+      box(
+        tr("Customer and device"),
+        ...f.layout,
+        h("label", { class: "tick" }, tell, tr("Email the customer their repair number")),
+        go,
+      ),
     );
     f.name.box.focus();
   }
@@ -434,7 +454,7 @@ const Staff = (function () {
     const parts = t.parts.map((p) => {
       const state = h(
         "select",
-        { "aria-label": "State of " + p.name, onchange: () => act(state, "part", { part: p.id, state: state.value }) },
+        { "aria-label": tr("State of {0}", p.name), onchange: () => act(state, "part", { part: p.id, state: state.value }) },
         Object.entries(BOOT.partStates).map(([k, v]) => h("option", { value: k, selected: k === p.state }, v)),
       );
       state.value = p.state;
@@ -444,13 +464,13 @@ const Staff = (function () {
         h("b", null, p.name + (p.qty > 1 ? " x" + p.qty : "")),
         h("span", null, money(p.cost * p.qty)),
         state,
-        button("Remove", (e) => act(e.target, "part", { part: p.id, remove: true }), "small"),
+        button(tr("Remove"), (e) => act(e.target, "part", { part: p.id, remove: true }), "small"),
       );
     });
-    const name = h("input", { placeholder: "Part name", "aria-label": "Part name", required: true, maxlength: 160 }),
-      cost = h("input", { placeholder: "Cost each", "aria-label": "Cost each", inputmode: "decimal" }),
-      qty = h("input", { type: "number", min: 1, max: 999, value: 1, "aria-label": "How many" });
-    const add = h("button", { class: "btn small" }, "Add");
+    const name = h("input", { placeholder: tr("Part name"), "aria-label": tr("Part name"), required: true, maxlength: 160 }),
+      cost = h("input", { placeholder: tr("Cost each"), "aria-label": tr("Cost each"), inputmode: "decimal" }),
+      qty = h("input", { type: "number", min: 1, max: 999, value: 1, "aria-label": tr("How many") });
+    const add = h("button", { class: "btn small" }, tr("Add"));
     const form = h(
       "form",
       {
@@ -465,29 +485,29 @@ const Staff = (function () {
       qty,
       add,
     );
-    const labour = field("Labour", plain(t.labour), { inputmode: "decimal" }),
-      post = field("Return postage", plain(t.postage), { inputmode: "decimal" }),
-      quote = field("Price quoted to the customer", plain(t.quote), { inputmode: "decimal" });
+    const labour = field(tr("Labour"), plain(t.labour), { inputmode: "decimal" }),
+      post = field(tr("Return postage"), plain(t.postage), { inputmode: "decimal" }),
+      quote = field(tr("Price quoted to the customer"), plain(t.quote), { inputmode: "decimal" });
     const total = t.parts.reduce((s, p) => s + p.cost * p.qty, 0) + (t.labour || 0) + (t.postage || 0);
     return box(
-      "Parts and cost",
+      tr("Parts and cost"),
       ...parts,
       form,
       h("div", { class: "pair" }, labour, post),
       quote,
-      button("Save amounts", (e) =>
-        act(e.target, "save", { labour: labour.box.value, postage: post.box.value, quote: quote.box.value }, "Saved"),
+      button(tr("Save amounts"), (e) =>
+        act(e.target, "save", { labour: labour.box.value, postage: post.box.value, quote: quote.box.value }, tr("Saved")),
       ),
-      h("p", { class: "row total" }, h("span", null, "Total of the above"), h("b", null, money(total))),
+      h("p", { class: "row total" }, h("span", null, tr("Total of the above")), h("b", null, money(total))),
       t.quote != null &&
         h(
           "p",
           { class: "row total" },
-          h("span", null, "Quoted " + money(t.quote)),
+          h("span", null, tr("Quoted {0}", money(t.quote))),
           h(
             "b",
             { class: t.quote < total ? "bad-text" : "" },
-            (t.quote < total ? "Short by " : "Left over ") + money(Math.abs(t.quote - total)),
+            (t.quote < total ? tr("Short by") + " " : tr("Left over") + " ") + money(Math.abs(t.quote - total)),
           ),
         ),
     );
@@ -521,14 +541,14 @@ const Staff = (function () {
           send([...e.dataTransfer.files]);
         },
       },
-      "Add photos or files, up to " + BOOT.maxMb + " MB each",
+      tr("Add photos or files, up to {0} MB each", BOOT.maxMb),
     );
     async function send(files) {
       drop.disabled = true;
       for (const f of files) {
-        drop.textContent = "Sending " + f.name + "…";
+        drop.textContent = tr("Sending {0}…", f.name);
         try {
-          if (f.size > BOOT.maxMb * 1048576) throw new Error(f.name + " is too big. The limit is " + BOOT.maxMb + " MB.");
+          if (f.size > BOOT.maxMb * 1048576) throw new Error(tr("{0} is too big. The limit is {1} MB.", f.name, BOOT.maxMb));
           const d = new FormData();
           d.append("id", t.id);
           d.append("file", f);
@@ -542,7 +562,7 @@ const Staff = (function () {
       load();
     }
     return box(
-      "Photos and files",
+      tr("Photos and files"),
       t.files.length > 0 &&
         h(
           "div",
@@ -559,12 +579,12 @@ const Staff = (function () {
               h(
                 "figcaption",
                 null,
-                f.from === "customer" ? "Customer" : "Staff",
+                f.from === "customer" ? tr("Customer") : tr("Staff"),
                 button(
-                  "Delete",
+                  tr("Delete"),
                   (e) => {
-                    if (confirm("Delete " + f.name + "? This cannot be undone."))
-                      act(e.target, "unfile", { file: f.id }, "Deleted");
+                    if (confirm(tr("Delete {0}? This cannot be undone.", f.name)))
+                      act(e.target, "unfile", { file: f.id }, tr("Deleted"));
                   },
                   "small",
                 ),
@@ -580,8 +600,8 @@ const Staff = (function () {
   function updatesBox(t) {
     const text = h("textarea", {
       rows: 3,
-      placeholder: "Write to the customer, or a note for yourself",
-      "aria-label": "Message or note",
+      placeholder: tr("Write to the customer, or a note for yourself"),
+      "aria-label": tr("Message or note"),
     });
     const send = (reply) => (e) =>
       act(
@@ -589,20 +609,25 @@ const Staff = (function () {
         "note",
         { text: text.value, reply },
         reply
-          ? (j) => (j.ticket.history.at(-1).emailed ? "Sent" : "Saved, but the email did not send. Check your email settings.")
-          : "Note saved",
+          ? (j) =>
+              j.ticket.history.at(-1).emailed ? tr("Sent") : tr("Saved, but the email did not send. Check your email settings.")
+          : tr("Note saved"),
       );
     const label = (x) =>
-      ({ stage: BOOT.stages[x.stage], reply: "To the customer", customer: "From the customer", note: "Private note" })[x.kind] ||
-      "";
+      ({
+        stage: BOOT.stages[x.stage],
+        reply: tr("To the customer"),
+        customer: tr("From the customer"),
+        note: tr("Private note"),
+      })[x.kind] || "";
     return box(
-      "Messages and history",
+      tr("Messages and history"),
       text,
       h(
         "div",
         { class: "row" },
-        t.customer.email && button("Send to customer", send(true), "primary"),
-        button("Save private note", send(false)),
+        t.customer.email && button(tr("Send to customer"), send(true), "primary"),
+        button(tr("Save private note"), send(false)),
       ),
       h(
         "ol",
@@ -615,12 +640,12 @@ const Staff = (function () {
               "li",
               { class: x.kind },
               h("div", { class: "small muted" }, [when(x.ts), label(x), x.by !== "customer" && x.by].filter(Boolean).join(", ")),
-              x.text && h("div", { class: "said" }, x.text),
+              x.text && h("div", { class: "said", dir: "auto" }, x.text),
               x.emailed != null &&
                 h(
                   "div",
                   { class: "small " + (x.emailed ? "muted" : "bad-text") },
-                  x.emailed ? "Emailed" : "The email did not send",
+                  x.emailed ? tr("Emailed") : tr("The email did not send"),
                 ),
             ),
           ),
@@ -628,31 +653,29 @@ const Staff = (function () {
     );
   }
   function adminBox(t) {
-    const note = field("Private note. The customer never sees this.", t.private_note, { area: true, rows: 3 });
+    const note = field(tr("Private note. The customer never sees this."), t.private_note, { area: true, rows: 3 });
     return box(
-      "Shop only",
+      tr("Shop only"),
       note,
       h(
         "div",
         { class: "row" },
-        button("Save note", (e) => act(e.target, "save", { private_note: note.box.value }, "Saved")),
-        button(t.archived ? "Take out of the archive" : "Archive", (e) =>
-          act(e.target, "archive", { on: !t.archived }, t.archived ? "Back on the board" : "Archived"),
+        button(tr("Save note"), (e) => act(e.target, "save", { private_note: note.box.value }, tr("Saved"))),
+        button(t.archived ? tr("Take out of the archive") : tr("Archive"), (e) =>
+          act(e.target, "archive", { on: !t.archived }, t.archived ? tr("Back on the board") : tr("Archived")),
         ),
         t.archived &&
           BOOT.me.owner &&
           button(
-            "Delete for good",
+            tr("Delete for good"),
             (e) => {
               if (
-                confirm(
-                  "Delete " + t.id + ", its messages and its photos? This cannot be undone." + "\n\nInvoices stay in Stripe.",
-                )
+                confirm(tr("Delete {0}, its messages and its photos? This cannot be undone.\n\nInvoices stay in Stripe.", t.id))
               )
                 busy(e.target, async () => {
                   await ask("destroy", { id: t.id });
                   close();
-                  toast("Deleted");
+                  toast(tr("Deleted"));
                   load();
                 });
             },
@@ -660,7 +683,7 @@ const Staff = (function () {
           ),
       ),
       !t.archived &&
-        h("p", { class: "small muted" }, "Archiving takes a ticket off the board and closes the customer's page for it."),
+        h("p", { class: "small muted" }, tr("Archiving takes a ticket off the board and closes the customer's page for it.")),
     );
   }
 
@@ -688,8 +711,8 @@ const Staff = (function () {
       text,
     );
   const views = [
-    ["board", "Board"],
-    ["list", "List"],
+    ["board", tr("Board")],
+    ["list", tr("List")],
   ].map(([k, v]) =>
     h(
       "button",
@@ -707,8 +730,8 @@ const Staff = (function () {
   );
   const search = h("input", {
     type: "search",
-    placeholder: "Search repairs",
-    "aria-label": "Search repairs",
+    placeholder: tr("Search repairs"),
+    "aria-label": tr("Search repairs"),
     oninput: () => {
       show.q = search.value.trim();
       draw();
@@ -717,13 +740,13 @@ const Staff = (function () {
   const prio = h(
     "select",
     {
-      "aria-label": "Show by priority",
+      "aria-label": tr("Show by priority"),
       onchange: () => {
         show.priority = prio.value;
         draw();
       },
     },
-    h("option", { value: "" }, "Any priority"),
+    h("option", { value: "" }, tr("Any priority")),
     Object.entries(BOOT.priorities)
       .reverse()
       .map(([k, v]) => h("option", { value: k }, v)),
@@ -733,26 +756,26 @@ const Staff = (function () {
     h(
       "header",
       { class: "top" },
-      h("h1", null, "Repair tickets", h("span", null, BOOT.shop)),
+      h("h1", null, tr("Repair tickets"), h("span", null, BOOT.shop)),
       search,
-      button("New ticket", newTicket, "primary"),
-      button("Settings", () => Settings.open()),
-      button("Log out", logOut, "logout"),
+      button(tr("New ticket"), newTicket, "primary"),
+      button(tr("Settings"), () => Settings.open()),
+      button(tr("Log out"), logOut, "logout"),
     ),
     h(
       "div",
       { class: "bar" },
       h("div", { class: "seg" }, views),
       h("span", { id: "count", class: "muted" }),
-      chip("late", "Late", () => (show.late = !show.late)),
-      chip("fin", "Finished", () => (show.finished = !show.finished)),
-      chip("arc", "Archived", () => (show.archived = !show.archived)),
+      chip("late", tr("Late"), () => (show.late = !show.late)),
+      chip("fin", tr("Finished"), () => (show.finished = !show.finished)),
+      chip("arc", tr("Archived"), () => (show.archived = !show.archived)),
       prio,
     ),
     main,
     panel,
   );
-  main.append(h("p", { class: "blank" }, "Loading…"));
+  main.append(h("p", { class: "blank" }, tr("Loading…")));
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && panel.firstChild) close();
   });

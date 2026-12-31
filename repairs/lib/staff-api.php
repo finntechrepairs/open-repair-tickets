@@ -27,8 +27,8 @@ function staff_boot(array $me): array {
         'symbol' => ORT_CURRENCIES[$s['currency']][0],
         'stages' => $s['labels'],
         'finished' => Tickets::FINISHED,
-        'partStates' => Tickets::PART_STATES,
-        'priorities' => Tickets::PRIORITIES,
+        'partStates' => Tickets::partStates(),
+        'priorities' => Tickets::priorities(),
         'devices' => $s['devices'],
         'returns' => $s['returns'],
         'fee' => ['label' => $s['fee_label'], 'amount' => $s['fee_amount']],
@@ -71,7 +71,7 @@ function staff_api(string $api): void {
     /* ---- before logging in ---- */
     if ($api === 'login' || $api === 'reset') {
         if (method() !== 'POST' || !isset($_SERVER['HTTP_X_ORT'])) {
-            throw new UserError('Not found', 404);
+            throw new UserError(tr('Not found'), 404);
         }
         $in = body();
         if ($api === 'reset') {
@@ -80,17 +80,19 @@ function staff_api(string $api): void {
             $want = trim((string) @file_get_contents(ort_data('reset-login.txt'), false, null, 0, 200));
             if (strlen($want) < 16 || !hash_equals($want, trim((string) ($in['code'] ?? '')))) {
                 throw new UserError(
-                    'That does not match. Check that reset-login.txt is in the data folder and holds a code of at least 16 characters.',
+                    tr(
+                        'That does not match. Check that reset-login.txt is in the data folder and holds a code of at least 16 characters.',
+                    ),
                     403,
                 );
             }
             $name = Auth::readName($in['name'] ?? '');
             if (!isset(Auth::users()[$name])) {
-                throw new UserError('There is no login with that name.', 404);
+                throw new UserError(tr('There is no login with that name.'), 404);
             }
             $hash = Auth::checkPassword($in['pass'] ?? '');
             if (!ort_files()->remove('reset-login.txt')) {
-                throw new UserError('reset-login.txt could not be deleted, so nothing was changed.', 500);
+                throw new UserError(tr('reset-login.txt could not be deleted, so nothing was changed.'), 500);
             }
             $v = Auth::save($name, ['hash' => $hash, 'totp' => '', 'totp_last' => 0]);
             Auth::endAll($name);
@@ -103,7 +105,7 @@ function staff_api(string $api): void {
 
     $me = Auth::current();
     if (!$me) {
-        throw new UserError('You have been logged out. Please log in again.', 401, 'login');
+        throw new UserError(tr('You have been logged out. Please log in again.'), 401, 'login');
     }
     $board = ort_tickets();
     $by = $me['name'];
@@ -116,7 +118,7 @@ function staff_api(string $api): void {
     if ($api === 'get') {
         $t = $board->get($_GET['id'] ?? '');
         if (!$t) {
-            throw new UserError('That ticket was not found.', 404);
+            throw new UserError(tr('That ticket was not found.'), 404);
         }
         reply(['ticket' => $t]);
     }
@@ -133,13 +135,13 @@ function staff_api(string $api): void {
 
     /* ---- changing: a POST with this login's code ---- */
     if (method() !== 'POST') {
-        throw new UserError('Not found', 404);
+        throw new UserError(tr('Not found'), 404);
     }
     if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && $api === 'upload' && !$_POST && !$_FILES) {
-        throw new UserError('That file is too big for this server. The limit is ' . upload_limit() . ' MB.', 413);
+        throw new UserError(tr('That file is too big for this server. The limit is {0} MB.', upload_limit()), 413);
     }
     if (!hash_equals($me['csrf'], (string) ($_SERVER['HTTP_X_ORT'] ?? ''))) {
-        throw new UserError('This page is out of date. Please reload it.', 403, 'login');
+        throw new UserError(tr('This page is out of date. Please reload it.'), 403, 'login');
     }
     $in = $api === 'upload' ? $_POST : body();
     $id = is_string($in['id'] ?? null) ? $in['id'] : '';
@@ -158,7 +160,7 @@ function staff_api(string $api): void {
         if (isset($in['email'])) {
             $m = email($in['email']);
             if ($m === '' && line($in['email'], 10) !== '') {
-                throw new UserError('That email address does not look right.');
+                throw new UserError(tr('That email address does not look right.'));
             }
             $t['customer']['email'] = $m;
         }
@@ -183,7 +185,7 @@ function staff_api(string $api): void {
             }
             $v = read_money($in[$k]);
             if (($v === null || $v < 0) && line((string) $in[$k], 20) !== '') {
-                throw new UserError('Amounts must be numbers, such as 45 or 45.50.');
+                throw new UserError(tr('Amounts must be numbers, such as 45 or 45.50.'));
             }
             if ($k === 'quote' && $v !== ($t['quote'] ?? null)) {
                 $t['decision'] = null;
@@ -214,7 +216,7 @@ function staff_api(string $api): void {
                     array_diff_key($b, ['priority' => 1, 'private_note' => 1]) !==
                         array_diff_key($t, ['priority' => 1, 'private_note' => 1])
                 ) {
-                    Tickets::log($t, 'system', 'Details updated', $by);
+                    Tickets::log($t, 'system', tr('Details updated'), $by);
                 }
             }),
         ]);
@@ -231,7 +233,7 @@ function staff_api(string $api): void {
         $note = text($in['note'] ?? '', 2000);
         $entry = '';
         if (!is_string($to) || !isset(Tickets::STAGES[$to])) {
-            throw new UserError('That stage was not found.');
+            throw new UserError(tr('That stage was not found.'));
         }
         $t = $board->change($id, function (&$t) use ($to, $note, $by, $in, &$entry) {
             if ($t['status'] === $to) {
@@ -239,7 +241,7 @@ function staff_api(string $api): void {
             }
             if ($to === 'quote_sent') {
                 if ($t['quote'] === null) {
-                    throw new UserError('Fill in the quoted price first, under Parts and cost.');
+                    throw new UserError(tr('Fill in the quoted price first, under Parts and cost.'));
                 }
                 $t['decision'] = null;
             }
@@ -256,11 +258,11 @@ function staff_api(string $api): void {
         $reply = !empty($in['reply']);
         $entry = '';
         if ($text === '') {
-            throw new UserError('Write something first.');
+            throw new UserError(tr('Write something first.'));
         }
         $t = $board->change($id, function (&$t) use ($text, $reply, $by, &$entry) {
             if ($reply && $t['customer']['email'] === '') {
-                throw new UserError('This ticket has no customer email address.');
+                throw new UserError(tr('This ticket has no customer email address.'));
             }
             $entry = Tickets::log($t, $reply ? 'reply' : 'note', $text, $by, $reply ? ['emailed' => null] : []);
         });
@@ -280,14 +282,14 @@ function staff_api(string $api): void {
                 }
                 if (!empty($in['remove'])) {
                     if ($n !== null) {
-                        Tickets::log($t, 'part', 'Part removed: ' . $t['parts'][$n]['name'], $by);
+                        Tickets::log($t, 'part', tr('Part removed: {0}', $t['parts'][$n]['name']), $by);
                         array_splice($t['parts'], $n, 1);
                     }
                     return;
                 }
                 if ($n === null) {
                     if (count($t['parts']) >= 100) {
-                        throw new UserError('This ticket already has 100 parts.');
+                        throw new UserError(tr('This ticket already has 100 parts.'));
                     }
                     $t['parts'][] = [
                         'id' => bin2hex(random_bytes(6)),
@@ -306,7 +308,7 @@ function staff_api(string $api): void {
                 if (isset($in['cost'])) {
                     $c = $in['cost'] === '' ? 0 : read_money($in['cost']);
                     if ($c === null || $c < 0) {
-                        throw new UserError('The cost must be a number, such as 4 or 4.50.');
+                        throw new UserError(tr('The cost must be a number, such as 4 or 4.50.'));
                     }
                     $p['cost'] = $c;
                 }
@@ -317,19 +319,21 @@ function staff_api(string $api): void {
                     $p['state'] = $in['state'];
                 }
                 if ($p['name'] === '') {
-                    throw new UserError('Give the part a name.');
+                    throw new UserError(tr('Give the part a name.'));
                 }
                 if ($new) {
-                    Tickets::log($t, 'part', 'Part added: ' . $p['name'], $by);
+                    Tickets::log($t, 'part', tr('Part added: {0}', $p['name']), $by);
                 }
             }),
         ]);
     }
     if ($api === 'upload') {
         if (!$board->get($id)) {
-            throw new UserError('That ticket was not found.', 404);
+            throw new UserError(tr('That ticket was not found.'), 404);
         }
-        reply(['ticket' => $board->attach($id, $_FILES['file'] ?? null, 'staff', upload_limit(), 'Added a file: ', $by)]);
+        reply([
+            'ticket' => $board->attach($id, $_FILES['file'] ?? null, 'staff', upload_limit(), tr('Added a file:') . ' ', $by),
+        ]);
     }
     if ($api === 'unfile') {
         $gone = null;
@@ -338,7 +342,7 @@ function staff_api(string $api): void {
                 if ($f['id'] === ($in['file'] ?? '')) {
                     $gone = $f;
                     array_splice($t['files'], $k, 1);
-                    Tickets::log($t, 'system', 'Deleted a file: ' . $f['name'], $by);
+                    Tickets::log($t, 'system', tr('Deleted a file: {0}', $f['name']), $by);
                     break;
                 }
             }
@@ -355,7 +359,7 @@ function staff_api(string $api): void {
             'ticket' => $board->change($id, function (&$t) use ($on, $by) {
                 if ($t['archived'] !== $on) {
                     $t['archived'] = $on;
-                    Tickets::log($t, 'system', $on ? 'Archived' : 'Taken out of the archive', $by);
+                    Tickets::log($t, 'system', $on ? tr('Archived') : tr('Taken out of the archive'), $by);
                 }
             }),
         ]);
@@ -384,7 +388,7 @@ function staff_api(string $api): void {
     if ($api === 'pay_ask' || $api === 'pay_retry') {
         $t = $board->get($id);
         if (!$t) {
-            throw new UserError('That ticket was not found.', 404);
+            throw new UserError(tr('That ticket was not found.'), 404);
         }
         if ($api === 'pay_ask') {
             $lines = [];
@@ -392,7 +396,7 @@ function staff_api(string $api): void {
                 $d = line($x['d'] ?? '', 200);
                 $p = is_array($x) ? $x['p'] ?? null : null;
                 if ($d === '' || !is_int($p) || $p === 0 || abs($p) > Payments::MAX) {
-                    throw new PayError('Every line needs a description and an amount.');
+                    throw new PayError(tr('Every line needs a description and an amount.'));
                 }
                 $lines[] = ['d' => $d, 'p' => $p];
             }
@@ -405,13 +409,13 @@ function staff_api(string $api): void {
         $t = $board->get($id);
         $i = $pay->check($id, $in['pid'] ?? '');
         if ($i['state'] !== 'open' || !$t) {
-            $payments(['note' => 'It is no longer waiting to be paid.']);
+            $payments(['note' => tr('It is no longer waiting to be paid.')]);
         }
         if ($i['live'] && $t['customer']['email'] === '') {
-            throw new PayError('This ticket has no customer email address.');
+            throw new PayError(tr('This ticket has no customer email address.'));
         }
         if (!$pay->mailLink($t, $i)) {
-            throw new PayError('The email did not send. Check your email settings.');
+            throw new PayError(tr('The email did not send. Check your email settings.'));
         }
         $payments(['emailed' => true]);
     }
@@ -421,7 +425,7 @@ function staff_api(string $api): void {
                 reply(['link' => $pay->link($id, $i)]);
             }
         }
-        throw new PayError('It is not waiting to be paid.');
+        throw new PayError(tr('It is not waiting to be paid.'));
     }
     if ($api === 'pay_cancel') {
         $pay->cancel($id, $in['pid'] ?? '');
@@ -463,16 +467,16 @@ function staff_api(string $api): void {
     if ($api === 'totp_on') {
         $k = (string) ($in['key'] ?? '');
         if (!preg_match('/^[A-Z2-7]{32}$/D', $k)) {
-            throw new UserError('Please start again.');
+            throw new UserError(tr('Please start again.'));
         }
         if ($me['totp']) {
-            throw new UserError('Two-step login is already on. Turn it off first.', 409);
+            throw new UserError(tr('Two-step login is already on. Turn it off first.'), 409);
         }
         Auth::confirm($by, $in['now'] ?? '');
         $step = Auth::totpStep($k, (string) ($in['code'] ?? ''));
         if ($step === null) {
             throw new UserError(
-                'That code is not right. Check the key in your app, and that the clock on your phone is set automatically.',
+                tr('That code is not right. Check the key in your app, and that the clock on your phone is set automatically.'),
             );
         }
         Auth::keep($me['file'], $by, Auth::save($by, ['totp' => $k, 'totp_last' => $step]));
@@ -482,15 +486,15 @@ function staff_api(string $api): void {
 
     /* ---- the owner only ---- */
     if ($me['role'] !== 'owner') {
-        throw new UserError('Only the owner can do that.', 403);
+        throw new UserError(tr('Only the owner can do that.'), 403);
     }
     if ($api === 'destroy') {
         $t = $board->get($id);
         if (!$t) {
-            throw new UserError('That ticket was not found.', 404);
+            throw new UserError(tr('That ticket was not found.'), 404);
         }
         if (!$t['archived']) {
-            throw new UserError('Archive it first.', 409);
+            throw new UserError(tr('Archive it first.'), 409);
         }
         $pay->forget($id);
         $board->destroy($id);
@@ -508,11 +512,13 @@ function staff_api(string $api): void {
         if (
             !send_mail(
                 setting('shop_email'),
-                'Test email from ' . setting('shop_name'),
-                "This is a test from your repair tickets.\n\nIf you can read it, email is working. If it went to your spam folder, read the email page of the guide.",
+                tr('Test email from {0}', setting('shop_name')),
+                tr('This is a test from your repair tickets.') .
+                    "\n\n" .
+                    tr('If you can read it, email is working. If it went to your spam folder, read the email page of the guide.'),
             )
         ) {
-            throw new UserError(ort_files()->read('mail-status.json')['error'] ?? 'It did not send.', 502);
+            throw new UserError(ort_files()->read('mail-status.json')['error'] ?? tr('It did not send.'), 502);
         }
         reply(['to' => setting('shop_email')]);
     }
@@ -525,7 +531,7 @@ function staff_api(string $api): void {
     if ($api === 'user_remove') {
         $n = strtolower((string) ($in['name'] ?? ''));
         if ($n === $by) {
-            throw new UserError('You cannot remove your own login.', 409);
+            throw new UserError(tr('You cannot remove your own login.'), 409);
         }
         ort_files()->change('users.json', function (&$u) use ($n) {
             unset($u[$n]);
@@ -569,6 +575,7 @@ function owner_settings(Payments $pay): array {
         'users' => $users,
         'stripe' => $pay->setup(),
         'currencies' => array_map(fn($c) => trim($c[0]), ORT_CURRENCIES),
+        'languages' => ort_languages(),
         'mail' => ort_files()->read('mail-status.json') ?? ['ts' => 0, 'error' => ''],
     ];
 }
@@ -612,13 +619,14 @@ function save_settings(array $in, string $by): void {
             'mail_how' => ['php', 'smtp'],
             'mail_secure' => ['starttls', 'tls', 'none'],
             'currency' => array_keys(ORT_CURRENCIES),
+            'language' => array_keys(ort_languages()),
             'timezone' => DateTimeZone::listIdentifiers(),
         ]
         as $k => $ok
     ) {
         if (isset($in[$k])) {
             if (!in_array($in[$k], $ok, true)) {
-                throw new UserError("That is not one of the choices for $k.");
+                throw new UserError(tr('That is not one of the choices for {0}.', $k));
             }
             $n[$k] = $in[$k];
         }
@@ -627,43 +635,43 @@ function save_settings(array $in, string $by): void {
         if (isset($in[$k])) {
             $n[$k] = web_address($in[$k]);
             if ($n[$k] === '' && line($in[$k], 10) !== '') {
-                throw new UserError('Web addresses should start with https://');
+                throw new UserError(tr('Web addresses should start with https://'));
             }
         }
     }
     if (isset($n['url'])) {
         $n['url'] = rtrim($n['url'], '/');
         if ($n['url'] === '') {
-            throw new UserError('The address of this app cannot be empty. Your emails link to it.');
+            throw new UserError(tr('The address of this app cannot be empty. Your emails link to it.'));
         }
     }
     foreach (['shop_email', 'mail_from'] as $k) {
         if (isset($in[$k])) {
             $n[$k] = email($in[$k]);
             if ($n[$k] === '' && ($k === 'shop_email' || line($in[$k], 10) !== '')) {
-                throw new UserError('That email address does not look right.');
+                throw new UserError(tr('That email address does not look right.'));
             }
         }
     }
     if (isset($n['shop_name']) && $n['shop_name'] === '') {
-        throw new UserError('Your shop needs a name.');
+        throw new UserError(tr('Your shop needs a name.'));
     }
     if (isset($in['prefix'])) {
         $n['prefix'] = strtoupper(line($in['prefix'], 10));
         if (!preg_match('/^[A-Z0-9]{2,6}$/D', $n['prefix'])) {
-            throw new UserError('Repair numbers start with 2 to 6 letters or numbers.');
+            throw new UserError(tr('Repair numbers start with 2 to 6 letters or numbers.'));
         }
     }
     if (isset($in['accent'])) {
         if (!preg_match('/^#[0-9a-f]{6}$/Di', (string) $in['accent'])) {
-            throw new UserError('Choose a colour.');
+            throw new UserError(tr('Choose a colour.'));
         }
         $n['accent'] = strtolower($in['accent']);
     }
     if (isset($in['mail_port'])) {
         $n['mail_port'] = (int) $in['mail_port'];
         if ($n['mail_port'] < 1 || $n['mail_port'] > 65535) {
-            throw new UserError('The port is a number, usually 587 or 465.');
+            throw new UserError(tr('The port is a number, usually 587 or 465.'));
         }
     }
     if (isset($in['due_days'])) {
@@ -674,24 +682,24 @@ function save_settings(array $in, string $by): void {
         $min = ORT_CURRENCIES[$n['currency'] ?? setting('currency')][1];
         if ($n['fee_amount'] !== 0 && ($n['fee_amount'] < $min || $n['fee_amount'] > Payments::MAX)) {
             throw new UserError(
-                'The fee must be a number of at least ' . number_format($min / 100, 2) . ', or empty for no fee.',
+                tr('The fee must be a number of at least {0}, or empty for no fee.', number_format($min / 100, 2)),
             );
         }
     }
     if (isset($n['fee_label']) && $n['fee_label'] === '') {
-        $n['fee_label'] = 'Diagnostic fee';
+        $n['fee_label'] = tr('Diagnostic fee');
     }
     if (isset($in['devices'])) {
         $n['devices'] = read_list($in['devices'], 40);
         if (!$n['devices']) {
-            throw new UserError('List at least one kind of device.');
+            throw new UserError(tr('List at least one kind of device.'));
         }
     }
     if (isset($in['returns'])) {
         $n['returns'] = read_list($in['returns'], 10);
     }
     if (is_array($in['labels'] ?? null)) {
-        foreach (Tickets::STAGES as $k => $was) {
+        foreach (Tickets::stages() as $k => $was) {
             $n['labels'][$k] = line($in['labels'][$k] ?? '', 30) ?: $was;
         }
     }
@@ -701,6 +709,17 @@ function save_settings(array $in, string $by): void {
     $host = isset($n['mail_host']) && $n['mail_host'] !== setting('mail_host') && setting('mail_pass') !== '';
     if ($moved || ($host && !isset($n['mail_pass']))) {
         Auth::confirm($by, $in['now'] ?? '');
+    }
+    // A new language: the lists the shop has never changed (stage names, devices, ways to get it back and
+    // the fee's name) follow it. Any list the shop has changed is left as it is.
+    if (isset($n['language']) && $n['language'] !== ort_language()) {
+        $old = ort_starting_lists();
+        ort_language($n['language']);
+        foreach (ort_starting_lists() as $k => $new) {
+            if (($n[$k] ?? setting($k)) == $old[$k]) {
+                $n[$k] = $new;
+            }
+        }
     }
     ort_files()->change('settings.json', function (&$s) use ($n) {
         $s = $n + $s;

@@ -1,5 +1,21 @@
 # Changes
 
+## 1.1.0
+
+The app now comes in **Spanish, French, German and Arabic** as well as English.
+
+- Choose the language at the top of the setup page, or under **Settings**, **Shop**, **Language**. It covers your pages, your customers' pages, emails and error messages.
+- Arabic pages read right to left.
+- Stage names and your other lists follow the language, unless you have edited them.
+- The four new languages are machine translations that no native speaker has checked yet. Corrections are welcome: each language is one file in `assets/lang/`. See [Language](docs/customising.md#language).
+- To add a language of your own, copy one of those files and translate it. No other change is needed.
+
+Also fixed: an unclear "something went wrong" message if a login was removed at the very moment it was being used to log in.
+
+If you change the code: wording is now wrapped in `tr("...")`, with `{0}` where a name or number goes.
+
+Updating from 1.0: upload the new `repairs` folder as usual. Your shop stays in English until you change it.
+
 ## 1.0.4
 
 - The setup page no longer starts on British pounds. You now choose your currency, so a shop cannot end up in pounds by leaving the box alone.

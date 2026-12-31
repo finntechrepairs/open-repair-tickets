@@ -29,6 +29,7 @@ Then open `http://localhost:8000/setup/`. https is not needed on `localhost`.
 | `lib/guard.php` | Limits, spam check, logins |
 | `lib/pay.php` | Everything to do with Stripe |
 | `assets/common.js` | Helpers every page uses |
+| `assets/lang/` | The wording in each language other than English |
 
 Some rules keep it safe and simple:
 
@@ -37,6 +38,7 @@ Some rules keep it safe and simple:
 - **Change data only inside `Tickets::change()` or `Files::change()`.** They stop two people overwriting each other.
 - **Customers see only what `Tickets::forCustomer()` lists.** A new field stays private until it is added there.
 - **Add text to pages with `h()`**, which never treats it as HTML.
+- **Wrap wording in `tr("...")`**, in PHP and in JavaScript, so that it can be translated. Write a whole sentence with `{0}`, `{1}` where a name or number goes, such as `tr("Moved to {0}", stage)`. Do not join pieces of a sentence together, because other languages order them differently. Then add the new wording to each file in `assets/lang/`. `python3 tests/test_languages.py` lists anything missing.
 - **Never put a key or password in a reply, a log or an error message.**
 - **Write for busy people.** Short, plain words, and errors that say what to do next.
 
@@ -48,6 +50,7 @@ You need Python 3 and `openssl`. No accounts are used: Stripe, Turnstile and the
 tests/run.sh                 # the server
 tests/run.sh attacks         # attacks from the security reviews
 tests/run.sh browser         # a real browser (pip install playwright, then playwright install chromium)
+python3 tests/test_languages.py   # the language files (no server needed)
 ORT_PHP=8.1 tests/run.sh     # Apache with that PHP version (needs Docker)
 ```
 

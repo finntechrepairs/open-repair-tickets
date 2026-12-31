@@ -56,6 +56,20 @@ with sync_playwright() as pw:
     p.goto(BASE + '/')
     p.wait_for_selector('form')
     check('front page leads to setup', p.url.endswith('/setup/'))
+    lang = p.locator('label.field', has=p.locator('span', has_text='Language')).first.locator('select')
+    check(
+        'setup offers five languages, starting in the browser\'s',
+        lang.locator('option').count() == 5 and lang.input_value() == 'en',
+    )
+    lang.select_option('ar')
+    p.wait_for_function('() => document.documentElement.lang === "ar" && document.documentElement.dir === "rtl"')
+    p.wait_for_selector('form')
+    check('choosing Arabic shows the setup page in Arabic, right to left', p.locator('h1').inner_text() == 'إعداد تذاكر الإصلاح')
+    fits(p, 'setup in Arabic')
+    shot(p, 'ar-setup')
+    p.locator('select').first.select_option('en')
+    p.wait_for_function('() => document.documentElement.lang === "en"')
+    p.wait_for_selector('form')
     fits(p, 'setup')
     shot(p, 'setup')
     fill(p, 'Setup code', 'wrong')
@@ -441,6 +455,100 @@ with sync_playwright() as pw:
         q.wait_for_selector('.steps')
         bad += q.evaluate(js)
         check(f'all text is easy to read, {theme}', not bad, bad)
+
+    # --- other languages
+    def wording(code):
+        src = open(f'../repairs/assets/lang/{code}.js', encoding='utf-8').read()
+        return json.loads(src[src.index('{') : src.rindex('}') + 1])
+
+    def english_left(p, code):
+        """Text on the page that is still exactly the English wording, where this language has its own.
+        Messages and history (.said) are left out: they stay in the language they were written in."""
+        w = wording(code)
+        return p.evaluate(
+            """w => { const out = new Set(), see = s => { s = (s || '').trim(); if (w[s] && w[s] !== s) out.add(s); };
+              const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              for (let n; (n = walk.nextNode()); ) if (n.parentElement.closest('script,style,noscript,.said') === null && n.parentElement.getClientRects().length) see(n.nodeValue);
+              for (const e of document.querySelectorAll('[placeholder],[aria-label],[title]')) ['placeholder', 'aria-label', 'title'].forEach(a => see(e.getAttribute(a)));
+              return [...out]; }""",
+            {k: v for k, v in w.items() if not k.startswith('@')},
+        )
+
+    def sides(p, name):
+        check(
+            name + ': nothing runs off either side',
+            p.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.drawer *, .wrap *:not(.trap):not(.trap *), .center *')].every(e => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= -1 && r.right <= innerWidth + 1) || e.closest('.board, .tabs, pre, .scroll') })"
+            ),
+            p.evaluate(
+                "[...document.querySelectorAll('.drawer *, .wrap *, .center *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1) && !e.closest('.board, .tabs, pre, .scroll') }).map(e => e.outerHTML.slice(0, 90)).slice(0, 4)"
+            ),
+        )
+
+    p.goto(BASE + '/staff/')
+    p.wait_for_selector('.card')
+    p.click('text=Settings')
+    p.wait_for_selector('.tabs')
+    choose(p, 'Language', 'es')
+    p.locator('.drawer button:has-text("Save")').first.click()
+    p.wait_for_function('() => document.documentElement.lang === "es"', timeout=15000)
+    p.wait_for_selector('.card')
+    check(
+        'choosing Spanish in Settings reloads the page in Spanish',
+        p.locator('text=Nuevo ticket').count() == 1 and read('settings')['language'] == 'es',
+    )
+    for code, new_ticket, settings, rtl in [
+        ('es', 'Nuevo ticket', 'Ajustes', False),
+        ('de', 'Neues Ticket', 'Einstellungen', False),
+        ('fr', 'Nouveau ticket', 'Réglages', False),
+        ('ar', 'تذكرة جديدة', 'الإعدادات', True),
+    ]:
+        api.ask('settings_save', {'language': code})
+        p.goto(BASE + '/staff/')
+        p.wait_for_selector('.card')
+        html = p.locator('html')
+        check(
+            f'{code}: the board is in that language',
+            html.get_attribute('lang') == code
+            and html.get_attribute('dir') == ('rtl' if rtl else 'ltr')
+            and p.locator(f'text={new_ticket}').count() == 1,
+        )
+        left = english_left(p, code)
+        sides(p, f'{code}: board')
+        shot(p, f'{code}-board')
+        p.locator('.card').first.click()
+        p.wait_for_selector('.drawer .said, .drawer textarea')
+        left += english_left(p, code)
+        sides(p, f'{code}: ticket')
+        shot(p, f'{code}-ticket')
+        p.keyboard.press('Escape')
+        p.click(f'button:text-is("{settings}"), a:text-is("{settings}")')
+        p.wait_for_selector('.tabs')
+        for i in range(p.locator('.tabs button').count()):
+            p.locator('.tabs button').nth(i).click()
+            p.wait_for_timeout(150)
+            left += english_left(p, code)
+            sides(p, f'{code}: settings page {i + 1}')
+        shot(p, f'{code}-settings')
+        q = b.new_context(**phone).new_page()
+        watch(q)
+        q.goto(BASE + '/')
+        q.wait_for_selector('form')
+        left += english_left(q, code)
+        sides(q, f'{code}: customer page on a phone')
+        shot(q, f'{code}-customer')
+        q.goto(BASE + '/request/')
+        q.wait_for_selector('form, .panel')
+        left += english_left(q, code)
+        sides(q, f'{code}: request form on a phone')
+        shot(q, f'{code}-request')
+        q.context.close()
+        check(f'{code}: no English wording left on these screens', not left, sorted(set(left))[:12])
+    api.ask('settings_save', {'language': 'en'})
+    p.goto(BASE + '/staff/')
+    p.wait_for_selector('.card')
+    check('and back to English', p.locator('html').get_attribute('lang') == 'en' and p.locator('text=New ticket').count() == 1)
+
     # --- a very full board
     one = read('tickets/' + T)
     for n in range(2000):

@@ -244,7 +244,7 @@ input[type="color"] {
   flex-wrap: wrap;
 }
 .row > :first-child:not(.btn):not(:only-child) {
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 .pair {
   display: grid;
@@ -307,7 +307,7 @@ input[type="color"] {
   font-weight: 650;
 }
 .steps-list {
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 .steps-list li {
   margin-bottom: 6px;
@@ -320,8 +320,8 @@ input[type="color"] {
   list-style: none;
 }
 .history li {
-  padding-left: 12px;
-  border-left: 3px solid var(--line);
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--line);
 }
 .history .reply,
 .history .stage {
@@ -515,7 +515,7 @@ input[type="color"] {
 }
 .trap {
   position: absolute;
-  left: -9999px;
+  inset-inline-start: -9999px; /* off the side the page starts from, so it adds no sideways scrolling in any language */
   width: 1px;
   height: 1px;
   overflow: hidden;
@@ -546,11 +546,11 @@ input[type="color"] {
   background: var(--panel);
 }
 .top h1 {
-  margin-right: 6px;
+  margin-inline-end: 6px;
   font-size: 1.1rem;
 }
 .top h1 span {
-  margin-left: 8px;
+  margin-inline-start: 8px;
   color: var(--muted);
   font-size: 0.9rem;
   font-weight: 400;
@@ -558,7 +558,7 @@ input[type="color"] {
 .top input {
   flex: 1 1 180px;
   max-width: 420px;
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 .bar {
   padding: 8px 14px;
@@ -659,10 +659,10 @@ input[type="color"] {
   border-color: var(--line-strong);
 }
 .card.high {
-  border-left: 4px solid var(--warn);
+  border-inline-start: 4px solid var(--warn);
 }
 .card.urgent {
-  border-left: 4px solid var(--bad);
+  border-inline-start: 4px solid var(--bad);
 }
 .card .tags {
   margin-top: 5px;
@@ -706,7 +706,7 @@ th,
 td {
   padding: 10px;
   border-bottom: 1px solid var(--line);
-  text-align: left;
+  text-align: start;
 }
 tbody tr {
   cursor: pointer;
@@ -723,13 +723,13 @@ tbody tr:hover {
 .drawer {
   position: fixed;
   top: 0;
-  right: 0;
+  inset-inline-end: 0;
   bottom: 0;
   z-index: 21;
   display: flex;
   flex-direction: column;
   width: min(600px, 100%);
-  border-left: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
   background: var(--panel);
   box-shadow: var(--shadow);
 }
@@ -749,7 +749,7 @@ tbody tr:hover {
   flex: none;
   width: 42px;
   height: 42px;
-  margin-left: auto;
+  margin-inline-start: auto;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -822,7 +822,7 @@ tbody tr:hover {
   border-bottom: 1px solid var(--line);
 }
 .payment ul {
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 .box > div {
   display: flex;
@@ -886,7 +886,7 @@ summary {
     max-width: none;
   }
   .top h1 {
-    margin-right: auto;
+    margin-inline-end: auto;
   }
   .col {
     flex-basis: 84vw;
@@ -901,4 +901,16 @@ summary {
   th:nth-child(4) {
     display: none;
   }
+}
+
+/* In a right-to-left language, addresses, numbers, keys and code still read left to right. */
+[dir="rtl"] input[dir="ltr"],
+[dir="rtl"] input[type="email"],
+[dir="rtl"] input[type="url"],
+[dir="rtl"] input[type="tel"],
+[dir="rtl"] input[type="password"],
+[dir="rtl"] code,
+[dir="rtl"] pre {
+  direction: ltr;
+  text-align: right;
 }

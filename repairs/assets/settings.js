@@ -8,10 +8,10 @@ const Settings = (function () {
   /** A group of settings that is saved together. */
   function group(title, fields, before = [], after = []) {
     // Some changes need your password. The server says which, and the box for it appears then.
-    const now = field("Your password, to make this change", "", { type: "password", autocomplete: "current-password" });
+    const now = field(tr("Your password, to make this change"), "", { type: "password", autocomplete: "current-password" });
     now.hidden = true;
     const save = button(
-      "Save",
+      tr("Save"),
       () =>
         busy(save, async () => {
           const out = {};
@@ -29,9 +29,10 @@ const Settings = (function () {
             }
             throw e;
           }
+          if (out.language && out.language !== document.documentElement.lang) return location.reload();
           Object.assign(BOOT, d.boot);
           $(".top h1 span").textContent = BOOT.shop;
-          toast("Saved");
+          toast(tr("Saved"));
           draw();
           Staff.load();
         }),
@@ -46,38 +47,49 @@ const Settings = (function () {
     return n;
   };
   const secret = (label, isSet, help) =>
-    field(label, "", { type: "password", autocomplete: "off", placeholder: isSet ? "Saved. Type here to change it" : "", help });
+    field(label, "", {
+      type: "password",
+      autocomplete: "off",
+      placeholder: isSet ? tr("Saved. Type here to change it") : "",
+      help,
+    });
   const link = (text, href) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
 
   const pages = {
     Shop: () => {
       const s = d.settings;
       return [
-        group("Your shop", {
-          shop_name: field("Shop name", s.shop_name, { maxlength: 80 }),
-          shop_email: field("Shop email", s.shop_email, {
+        group(tr("Your shop"), {
+          shop_name: field(tr("Shop name"), s.shop_name, { maxlength: 80 }),
+          shop_email: field(tr("Shop email"), s.shop_email, {
             type: "email",
-            help: "Alerts come here, and customers' replies go here.",
+            help: tr("Alerts come here, and customers' replies go here."),
           }),
-          home_url: field("Your website", s.home_url, {
+          home_url: field(tr("Your website"), s.home_url, {
             type: "url",
             placeholder: "https://",
-            help: "Your shop name links here on customer pages.",
+            help: tr("Your shop name links here on customer pages."),
           }),
-          privacy_url: field("Privacy policy", s.privacy_url, {
+          privacy_url: field(tr("Privacy policy"), s.privacy_url, {
             type: "url",
             placeholder: "https://",
-            help: "Linked at the bottom of customer pages.",
+            help: tr("Linked at the bottom of customer pages."),
           }),
-          currency: field("Currency", s.currency, {
+          currency: field(tr("Currency"), s.currency, {
             choices: Object.entries(d.currencies).map(([k, v]) => [k, k.toUpperCase() + " (" + v + ")"]),
-            help: "Shown on quotes, bills and emails. Amounts already on tickets keep their numbers and are not converted.",
+            help: tr("Shown on quotes, bills and emails. Amounts already on tickets keep their numbers and are not converted."),
           }),
-          prefix: field("Repair numbers start with", s.prefix, {
+          language: field(tr("Language"), s.language, {
+            choices: Object.entries(d.languages),
+            help: tr(
+              "For your pages, your customers' pages and the emails they get. Stage names and lists you have changed yourself stay as you wrote them.",
+            ),
+          }),
+          prefix: field(tr("Repair numbers start with"), s.prefix, {
             maxlength: 6,
-            help: "Such as FIX for FIX-7K2M9Q. Existing numbers stay as they are.",
+            help: tr("Such as FIX for FIX-7K2M9Q. Existing numbers stay as they are."),
           }),
-          timezone: field("Time zone", s.timezone, {
+          timezone: field(tr("Time zone"), s.timezone, {
             choices: [...new Set([s.timezone, "UTC", ...(Intl.supportedValuesOf?.("timeZone") || [])])].map((z) => [
               z,
               z.replace(/_/g, " "),
@@ -85,22 +97,22 @@ const Settings = (function () {
           }),
         }),
         group(
-          "Look",
+          tr("Look"),
           {
-            theme: field("Theme", s.theme, {
+            theme: field(tr("Theme"), s.theme, {
               choices: [
-                ["dark", "Dark"],
-                ["light", "Light"],
+                ["dark", tr("Dark")],
+                ["light", tr("Light")],
               ],
             }),
-            accent: field("Accent colour", s.accent, { type: "color" }),
+            accent: field(tr("Accent colour"), s.accent, { type: "color" }),
           },
           [],
-          [h("p", { class: "small muted" }, "Reload the page to see a new look.")],
+          [h("p", { class: "small muted" }, tr("Reload the page to see a new look."))],
         ),
-        group("Your lists", {
-          devices: field("Kinds of device, one on each line", s.devices.join("\n"), { area: true, rows: 7 }),
-          returns: field("Ways to get it back, one on each line", s.returns.join("\n"), { area: true, rows: 3 }),
+        group(tr("Your lists"), {
+          devices: field(tr("Kinds of device, one on each line"), s.devices.join("\n"), { area: true, rows: 7 }),
+          returns: field(tr("Ways to get it back, one on each line"), s.returns.join("\n"), { area: true, rows: 3 }),
         }),
         stageNames(s),
       ];
@@ -110,58 +122,67 @@ const Settings = (function () {
         base = s.url + "/";
       return [
         box(
-          "Links for your website",
-          h("p", null, "Check a repair: ", link(base, base)),
-          h("p", null, "Request a repair: ", s.request_on ? link(base + "request/", base + "request/") : "switched off below"),
-          h("p", { class: "small muted" }, "Add these to your website's menu."),
+          tr("Links for your website"),
+          h("p", null, tr("Check a repair:") + " ", link(base, base)),
+          h(
+            "p",
+            null,
+            tr("Request a repair:") + " ",
+            s.request_on ? link(base + "request/", base + "request/") : tr("switched off below"),
+          ),
+          h("p", { class: "small muted" }, tr("Add these to your website's menu.")),
         ),
         s.request_on &&
           !s.turnstile_site &&
           h(
             "p",
             { class: "banner warn" },
-            "The request form is on without the spam check below. Robots can then fill your board with junk requests and close the form to real customers for the day, so add the spam check.",
+            tr(
+              "The request form is on without the spam check below. Robots can then fill your board with junk requests and close the form to real customers for the day, so add the spam check.",
+            ),
           ),
-        group("Customer pages", {
-          photos_on: tick("Let customers send photos", s.photos_on),
+        group(tr("Customer pages"), {
+          photos_on: tick(tr("Let customers send photos"), s.photos_on),
           request_on: tick(
-            "Let customers request a repair online",
+            tr("Let customers request a repair online"),
             s.request_on,
-            "Each request becomes a ticket, and the customer is emailed their repair number.",
+            tr("Each request becomes a ticket, and the customer is emailed their repair number."),
           ),
-          request_intro: field("Text above the request form", s.request_intro, {
+          request_intro: field(tr("Text above the request form"), s.request_intro, {
             area: true,
             rows: 5,
-            help: "For example what you repair, how long it takes and any fee.",
+            help: tr("For example what you repair, how long it takes and any fee."),
           }),
         }),
         group(
-          "Spam check",
+          tr("Spam check"),
           {
-            turnstile_site: field("Turnstile site key", s.turnstile_site, { autocomplete: "off" }),
-            turnstile_secret: secret("Turnstile secret key", s.turnstile_secret),
+            turnstile_site: field(tr("Turnstile site key"), s.turnstile_site, { autocomplete: "off" }),
+            turnstile_secret: secret(tr("Turnstile secret key"), s.turnstile_secret),
           },
           [
             h(
               "p",
               { class: "small muted" },
-              "Optional but worth having if you switch on the request form. Cloudflare Turnstile is free: ",
-              link("get keys", "https://dash.cloudflare.com/?to=/:account/turnstile"),
-              ". Clear the site key to turn it off.",
+              tr("Optional but worth having if you switch on the request form. Cloudflare Turnstile is free:") + " ",
+              link(tr("get keys"), "https://dash.cloudflare.com/?to=/:account/turnstile"),
+              tr(". Clear the site key to turn it off."),
             ),
           ],
         ),
-        group("Web address", {
-          url: field("Address of this app", s.url, {
+        group(tr("Web address"), {
+          url: field(tr("Address of this app"), s.url, {
             type: "url",
-            help: "Used for links in emails. Change it only if you move the app.",
+            help: tr("Used for links in emails. Change it only if you move the app."),
           }),
-          proxy: field("Is your website behind Cloudflare?", s.proxy, {
+          proxy: field(tr("Is your website behind Cloudflare?"), s.proxy, {
             choices: [
-              ["none", "No, or not sure"],
-              ["cloudflare", "Yes, its DNS shows an orange cloud"],
+              ["none", tr("No, or not sure")],
+              ["cloudflare", tr("Yes, its DNS shows an orange cloud")],
             ],
-            help: "This makes the limits on repeated attempts count each visitor correctly. Choosing yes when it isn't lets people get around them.",
+            help: tr(
+              "This makes the limits on repeated attempts count each visitor correctly. Choosing yes when it isn't lets people get around them.",
+            ),
           }),
         }),
       ];
@@ -169,10 +190,10 @@ const Settings = (function () {
     Email: () => {
       const s = d.settings,
         m = d.mail;
-      const test = button("Send a test email", () =>
+      const test = button(tr("Send a test email"), () =>
         busy(test, async () => {
           try {
-            toast("Sent to " + (await ask("mail_test", {})).to);
+            toast(tr("Sent to {0}", (await ask("mail_test", {})).to));
           } finally {
             d = await ask("settings", {});
             draw();
@@ -181,45 +202,49 @@ const Settings = (function () {
       );
       return [
         box(
-          "Is it working?",
+          tr("Is it working?"),
           h(
             "p",
             { class: m.error ? "bad-text" : "" },
             !m.ts
-              ? "Nothing has been sent yet."
+              ? tr("Nothing has been sent yet.")
               : m.error
-                ? "The last email failed on " + when(m.ts) + ": " + m.error
-                : "The last email went on " + when(m.ts) + ".",
+                ? tr("The last email failed on {0}: {1}", when(m.ts), m.error)
+                : tr("The last email went on {0}.", when(m.ts)),
           ),
           test,
         ),
         group(
-          "How email is sent",
+          tr("How email is sent"),
           {
-            mail_how: field("Send with", s.mail_how, {
+            mail_how: field(tr("Send with"), s.mail_how, {
               choices: [
-                ["php", "This web server"],
-                ["smtp", "An SMTP account (more reliable)"],
+                ["php", tr("This web server")],
+                ["smtp", tr("An SMTP account (more reliable)")],
               ],
             }),
-            mail_from: field("From address", s.mail_from, {
+            mail_from: field(tr("From address"), s.mail_from, {
               type: "email",
               placeholder: s.shop_email,
-              help: "Leave empty to use your shop email. It should belong to the account or domain that sends it.",
+              help: tr("Leave empty to use your shop email. It should belong to the account or domain that sends it."),
             }),
-            mail_host: field("SMTP server", s.mail_host, { placeholder: "smtp.example.com", autocomplete: "off" }),
-            mail_port: field("Port", s.mail_port, { type: "number" }),
-            mail_secure: field("Security", s.mail_secure, {
+            mail_host: field(tr("SMTP server"), s.mail_host, { placeholder: "smtp.example.com", autocomplete: "off" }),
+            mail_port: field(tr("Port"), s.mail_port, { type: "number" }),
+            mail_secure: field(tr("Security"), s.mail_secure, {
               choices: [
-                ["starttls", "STARTTLS (usually port 587)"],
-                ["tls", "TLS (usually port 465)"],
-                ["none", "None, for a mail server on this machine only"],
+                ["starttls", tr("STARTTLS (usually port 587)")],
+                ["tls", tr("TLS (usually port 465)")],
+                ["none", tr("None, for a mail server on this machine only")],
               ],
             }),
-            mail_user: field("User name", s.mail_user, { autocomplete: "off" }),
-            mail_pass: secret("Password", s.mail_pass, 'Many providers need an "app password" here, not your normal one.'),
+            mail_user: field(tr("User name"), s.mail_user, { autocomplete: "off" }),
+            mail_pass: secret(
+              tr("Password"),
+              s.mail_pass,
+              tr('Many providers need an "app password" here, not your normal one.'),
+            ),
           },
-          [h("p", { class: "small muted" }, "If you choose this web server, leave the SMTP boxes empty.")],
+          [h("p", { class: "small muted" }, tr("If you choose this web server, leave the SMTP boxes empty."))],
         ),
       ];
     },
@@ -228,79 +253,83 @@ const Settings = (function () {
         p = d.stripe;
       return [
         box(
-          "Card payments with Stripe",
+          tr("Card payments with Stripe"),
           h(
             "p",
             { class: p.mode === "test" ? "banner warn" : "" },
             {
-              off: "Off. This is optional, and everything else works without it.",
-              test: "Test mode. No real money moves, and emails come only to you.",
-              live: "Live. Customers can pay for real.",
+              off: tr("Off. This is optional, and everything else works without it."),
+              test: tr("Test mode. No real money moves, and emails come only to you."),
+              live: tr("Live. Customers can pay for real."),
             }[p.mode],
           ),
           h(
             "div",
             { class: "row" },
             [
-              ["test", "Use test mode"],
-              ["live", "Go live"],
-              ["off", "Turn off"],
+              ["test", tr("Use test mode")],
+              ["live", tr("Go live")],
+              ["off", tr("Turn off")],
             ]
               .filter(([k]) => k !== p.mode && (k === "off" || p[k].set))
               .map(([k, v]) =>
                 button(
                   v,
                   (e) => {
-                    if (k !== "live" || confirm("Go live? From now on customers are emailed and pay real money."))
-                      stripe(e.target, "pay_mode", { mode: k }, "Changed");
+                    if (k !== "live" || confirm(tr("Go live? From now on customers are emailed and pay real money.")))
+                      stripe(e.target, "pay_mode", { mode: k }, tr("Changed"));
                   },
                   k === "live" ? "primary" : "",
                 ),
               ),
           ),
         ),
-        keyBox("test", "Test key", p),
-        keyBox("live", "Live key", p),
+        keyBox("test", tr("Test key"), p),
+        keyBox("live", tr("Live key"), p),
         box(
-          "Making a key",
+          tr("Making a key"),
           h(
             "ol",
             { class: "steps-list" },
-            h("li", null, "In Stripe, open Developers, then API keys, and press Create secret key."),
+            h("li", null, tr("In Stripe, open Developers, then API keys, and press Create secret key.")),
             h(
               "li",
               null,
-              "Say you're building your own integration, choose custom permissions, and set these four. Leave the rest at None:",
+              tr(
+                "Say you're building your own integration, choose custom permissions, and set these four. Leave the rest at None:",
+              ),
               h(
                 "ul",
                 null,
                 p.needs.map((x) => h("li", null, x)),
               ),
             ),
-            h("li", null, "Copy the key and paste it above. Start with a test key."),
+            h("li", null, tr("Copy the key and paste it above. Start with a test key.")),
           ),
-          h("p", { class: "small muted" }, "The app never shows a saved key again, and never sees card numbers."),
+          h("p", { class: "small muted" }, tr("The app never shows a saved key again, and never sees card numbers.")),
         ),
-        group("Your fee", {
-          fee_label: field("What it's called", s.fee_label, { maxlength: 60 }),
-          fee_amount: field("Amount", plain(s.fee_amount || null), {
+        group(tr("Your fee"), {
+          fee_label: field(tr("What it's called"), s.fee_label, { maxlength: 60 }),
+          fee_amount: field(tr("Amount"), plain(s.fee_amount || null), {
             inputmode: "decimal",
-            placeholder: "No fee",
-            help: "A fixed fee you can ask for with one press, such as a diagnostic fee. Leave empty for none.",
+            placeholder: tr("No fee"),
+            help: tr("A fixed fee you can ask for with one press, such as a diagnostic fee. Leave empty for none."),
           }),
-          fee_note: field("Text in the fee email", s.fee_note, {
+          fee_note: field(tr("Text in the fee email"), s.fee_note, {
             area: true,
             rows: 4,
-            help: "For example what it covers and when you refund it.",
+            help: tr("For example what it covers and when you refund it."),
           }),
         }),
-        group("Your bills", {
-          bill_note: field("Text in the bill email", s.bill_note, { area: true, rows: 3 }),
-          due_days: field("Days to pay", s.due_days, { type: "number", min: 1, max: 90 }),
-          invoice_footer: field("Text at the bottom of every invoice", s.invoice_footer, {
+        group(tr("Your bills"), {
+          bill_note: field(tr("Text in the bill email"), s.bill_note, { area: true, rows: 3 }),
+          due_days: field(tr("Days to pay"), s.due_days, { type: "number", min: 1, max: 90 }),
+          invoice_footer: field(tr("Text at the bottom of every invoice"), s.invoice_footer, {
             area: true,
             rows: 3,
-            help: "The law where you are may say what an invoice must show, such as your legal name, address or tax number. Tax is not worked out for you.",
+            help: tr(
+              "The law where you are may say what an invoice must show, such as your legal name, address or tax number. Tax is not worked out for you.",
+            ),
           }),
         }),
       ];
@@ -309,28 +338,30 @@ const Settings = (function () {
   };
   function stageNames(s) {
     const f = Object.entries(s.labels).map(([k, v]) => {
-      const x = field("", v, { maxlength: 30, "aria-label": "Name of stage " + v });
+      const x = field("", v, { maxlength: 30, "aria-label": tr("Name of stage {0}", v) });
       x.key = k;
       return x;
     });
     const save = button(
-      "Save",
+      tr("Save"),
       () =>
         busy(save, async () => {
           d = await ask("settings_save", { labels: Object.fromEntries(f.map((x) => [x.key, x.box.value])) });
           Object.assign(BOOT, d.boot);
-          toast("Saved");
+          toast(tr("Saved"));
           draw();
           Staff.load();
         }),
       "primary",
     );
     return box(
-      "Names of the stages",
+      tr("Names of the stages"),
       h(
         "p",
         { class: "small muted" },
-        "In order. Customers see these too. Keep the meaning of the third one (the customer can answer a quote there) and the last two (finished).",
+        tr(
+          "In order. Customers see these too. Keep the meaning of the third one (the customer can answer a quote there) and the last two (finished).",
+        ),
       ),
       f,
       save,
@@ -348,42 +379,43 @@ const Settings = (function () {
     if (k.set)
       return box(
         title,
-        h("p", null, "Saved, ending " + k.last4 + "."),
+        h("p", null, tr("Saved, ending {0}.", k.last4)),
         h(
           "p",
           { class: "small muted" },
-          k.heard ? "Last payment notice from Stripe: " + when(k.heard) : "No payment notices from Stripe yet.",
+          k.heard ? tr("Last payment notice from Stripe: {0}", when(k.heard)) : tr("No payment notices from Stripe yet."),
         ),
         k.moved &&
-          h("p", { class: "banner warn" }, "Your app's address has changed, so Stripe is sending notices to the old one."),
+          h("p", { class: "banner warn" }, tr("Your app's address has changed, so Stripe is sending notices to the old one.")),
         h(
           "div",
           { class: "row" },
-          k.moved && button("Tell Stripe the new address", (e) => stripe(e.target, "pay_move", { which: w }, "Done"), "primary"),
+          k.moved &&
+            button(tr("Tell Stripe the new address"), (e) => stripe(e.target, "pay_move", { which: w }, tr("Done")), "primary"),
           button(
-            "Remove this key",
+            tr("Remove this key"),
             (e) => {
-              if (confirm("Remove the " + w + " key from this website?"))
-                stripe(e.target, "pay_key_remove", { which: w }, "Removed");
+              if (confirm(tr("Remove the {0} key from this website?", w)))
+                stripe(e.target, "pay_key_remove", { which: w }, tr("Removed"));
             },
             "danger",
           ),
         ),
       );
-    const key = secret("Starts with rk_" + w + "_", false),
-      now = field("Your password", "", { type: "password", autocomplete: "current-password" }),
+    const key = secret(tr("Starts with rk_{0}_", w), false),
+      now = field(tr("Your password"), "", { type: "password", autocomplete: "current-password" }),
       err = h("p", { class: "error", role: "alert" }),
-      go = h("button", { class: "btn" }, "Check and save");
+      go = h("button", { class: "btn" }, tr("Check and save"));
     return h(
       "form",
       {
         onsubmit: async (e) => {
           e.preventDefault();
           go.disabled = true;
-          err.textContent = "Checking with Stripe…";
+          err.textContent = tr("Checking with Stripe…");
           try {
             d = await ask("pay_key", { which: w, key: key.box.value, now: now.box.value });
-            toast("Key saved");
+            toast(tr("Key saved"));
             draw();
           } catch (x) {
             err.textContent = x.message;
@@ -398,22 +430,27 @@ const Settings = (function () {
 
   /* ---- logins ---- */
   function mine() {
-    const now = field("Current password", "", { type: "password", autocomplete: "current-password" }),
-      next = field("New password", "", { type: "password", autocomplete: "new-password" });
+    const now = field(tr("Current password"), "", { type: "password", autocomplete: "current-password" }),
+      next = field(tr("New password"), "", { type: "password", autocomplete: "new-password" });
     const go = button(
-      "Change password",
+      tr("Change password"),
       () =>
         busy(go, async () => {
           await ask("my_password", { now: now.box.value, new: next.box.value });
           now.box.value = next.box.value = "";
-          toast("Changed. Your other devices are logged out.");
+          toast(tr("Changed. Your other devices are logged out."));
         }),
       "primary",
     );
     return [
       box(
-        "Your login",
-        h("div", { class: "row" }, h("span", null, "Logged in as ", h("b", null, BOOT.me.name)), button("Log out", Staff.logOut)),
+        tr("Your login"),
+        h(
+          "div",
+          { class: "row" },
+          h("span", null, tr("Logged in as") + " ", h("b", null, BOOT.me.name)),
+          button(tr("Log out"), Staff.logOut),
+        ),
         now,
         next,
         go,
@@ -424,46 +461,46 @@ const Settings = (function () {
   function twoStep() {
     const slot = h("div");
     if (BOOT.me.totp) {
-      const pass = field("Current password", "", { type: "password", autocomplete: "current-password" });
+      const pass = field(tr("Current password"), "", { type: "password", autocomplete: "current-password" });
       const off = button(
-        "Turn off",
+        tr("Turn off"),
         () =>
           busy(off, async () => {
             await ask("totp_off", { now: pass.box.value });
             BOOT.me.totp = false;
-            toast("Turned off");
+            toast(tr("Turned off"));
             draw();
           }),
         "danger",
       );
-      slot.append(h("p", null, "On. Logging in needs a code from your phone."), pass, off);
+      slot.append(h("p", null, tr("On. Logging in needs a code from your phone.")), pass, off);
     } else {
       const on = button(
-        "Set it up",
+        tr("Set it up"),
         () =>
           busy(on, async () => {
             const { key, link: url } = await ask("totp_new", {}),
-              code = field("Then type the 6-digit code it shows", "", {
+              code = field(tr("Then type the 6-digit code it shows"), "", {
                 inputmode: "numeric",
                 autocomplete: "one-time-code",
                 maxlength: 7,
               }),
-              now = field("And your current password", "", { type: "password", autocomplete: "current-password" });
+              now = field(tr("And your current password"), "", { type: "password", autocomplete: "current-password" });
             const go = button(
-              "Turn on",
+              tr("Turn on"),
               () =>
                 busy(go, async () => {
                   await ask("totp_on", { key, code: code.box.value, now: now.box.value });
                   BOOT.me.totp = true;
-                  toast("Two-step login is on");
+                  toast(tr("Two-step login is on"));
                   draw();
                 }),
               "primary",
             );
             empty(slot).append(
-              h("p", null, "In an authenticator app, add an account and type this key:"),
+              h("p", null, tr("In an authenticator app, add an account and type this key:")),
               h("p", null, h("code", { class: "key" }, key.match(/.{4}/g).join(" "))),
-              h("p", null, "On your phone? ", h("a", { href: url }, "Open it in your authenticator app"), "."),
+              h("p", null, tr("On your phone?") + " ", h("a", { href: url }, tr("Open it in your authenticator app")), "."),
               code,
               now,
               go,
@@ -475,33 +512,33 @@ const Settings = (function () {
         h(
           "p",
           { class: "small muted" },
-          "Recommended. After your password, you type a code from an app on your phone, so a stolen password is not enough.",
+          tr("Recommended. After your password, you type a code from an app on your phone, so a stolen password is not enough."),
         ),
         on,
       );
     }
-    return box("Two-step login", slot);
+    return box(tr("Two-step login"), slot);
   }
   function people() {
-    const name = field("Login name", "", { autocomplete: "off", autocapitalize: "none" }),
-      pass = field("Password", "", {
+    const name = field(tr("Login name"), "", { autocomplete: "off", autocapitalize: "none" }),
+      pass = field(tr("Password"), "", {
         type: "password",
         autocomplete: "new-password",
-        help: "At least 10 characters. They can change it here once they log in.",
+        help: tr("At least 10 characters. They can change it here once they log in."),
       }),
-      role = field("They are", "staff", {
+      role = field(tr("They are"), "staff", {
         choices: [
-          ["staff", "Staff: tickets and payments"],
-          ["owner", "Owner: settings and deleting too"],
+          ["staff", tr("Staff: tickets and payments")],
+          ["owner", tr("Owner: settings and deleting too")],
         ],
       }),
-      now = field("Your own password", "", {
+      now = field(tr("Your own password"), "", {
         type: "password",
         autocomplete: "current-password",
-        help: "To check that it is really you adding them.",
+        help: tr("To check that it is really you adding them."),
       });
     const add = button(
-      "Add",
+      tr("Add"),
       () =>
         busy(add, async () => {
           d = await ask("user_add", {
@@ -510,13 +547,13 @@ const Settings = (function () {
             role: role.box.value,
             now: now.box.value,
           });
-          toast("Added");
+          toast(tr("Added"));
           draw();
         }),
       "primary",
     );
     return box(
-      "People who can log in",
+      tr("People who can log in"),
       d.users.map((u) =>
         h(
           "div",
@@ -526,13 +563,13 @@ const Settings = (function () {
             null,
             h("b", null, u.name),
             " ",
-            h("span", { class: "muted" }, (u.role === "owner" ? "Owner" : "Staff") + (u.totp ? ", two-step on" : "")),
+            h("span", { class: "muted" }, (u.role === "owner" ? tr("Owner") : tr("Staff")) + (u.totp ? tr(", two-step on") : "")),
           ),
           u.name !== BOOT.me.name &&
             button(
-              "Remove",
+              tr("Remove"),
               (e) => {
-                if (confirm("Remove " + u.name + "? They are logged out at once."))
+                if (confirm(tr("Remove {0}? They are logged out at once.", u.name)))
                   busy(e.target, async () => {
                     d = await ask("user_remove", { name: u.name });
                     draw();
@@ -542,18 +579,25 @@ const Settings = (function () {
             ),
         ),
       ),
-      h("details", null, h("summary", null, "Add someone"), name, pass, role, now, add),
+      h("details", null, h("summary", null, tr("Add someone")), name, pass, role, now, add),
     );
   }
 
+  const pageNames = {
+    Shop: tr("Shop"),
+    Customers: tr("Customers"),
+    Email: tr("Email"),
+    Payments: tr("Payments"),
+    Logins: tr("Logins"),
+  };
   function draw() {
-    if (!BOOT.me.owner) return Staff.sidePanel(BOOT.shop, "Your login", ...mine());
+    if (!BOOT.me.owner) return Staff.sidePanel(BOOT.shop, tr("Your login"), ...mine());
     page.at = pages[page.at] ? page.at : "Shop";
     const top = $(".panel-body .tabs") && page.last === page.at ? $(".panel-body").scrollTop : 0;
     page.last = page.at;
     Staff.sidePanel(
       BOOT.shop,
-      "Settings",
+      tr("Settings"),
       h(
         "nav",
         { class: "seg tabs" },
@@ -568,12 +612,12 @@ const Settings = (function () {
                 draw();
               },
             },
-            k,
+            pageNames[k],
           ),
         ),
       ),
       ...pages[page.at](),
-      h("p", { class: "small muted" }, "Open Repair Tickets " + BOOT.version + ". Free and open source."),
+      h("p", { class: "small muted" }, tr("Open Repair Tickets {0}. Free and open source.", BOOT.version)),
     ).scrollTop = top;
   }
   async function open() {

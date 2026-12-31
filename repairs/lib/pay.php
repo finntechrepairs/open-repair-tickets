@@ -63,7 +63,7 @@ final class Stripe {
         $raw = curl_exec($c);
         $code = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
         if ($raw === false || $code === 0) {
-            throw new PayError('Stripe did not answer. Try again in a minute.', 0, false);
+            throw new PayError(tr('Stripe did not answer. Try again in a minute.'), 0, false);
         }
         $j = json_decode((string) $raw, true);
         if ($code >= 200 && $code < 300 && is_array($j)) {
@@ -73,7 +73,7 @@ final class Stripe {
         // Stripe can quote part of a wrong key back. Never pass one on.
         $m = is_string($m)
             ? (string) preg_replace('/\b(sk|rk|pk|whsec)_[A-Za-z0-9_*]+/', '(key)', $m)
-            : "Stripe answered with an error ($code).";
+            : tr('Stripe answered with an error ({0}).', $code);
         throw new PayError($m, $code, $code !== 409 && $code !== 429);
     }
 }
@@ -122,7 +122,7 @@ final class Payments {
     }
     public function setMode(string $m): void {
         if ($m !== 'off' && empty($this->keys()[$m]['key'])) {
-            throw new PayError("Save the $m key first.");
+            throw new PayError(tr('Save the {0} key first.', $m));
         }
         $this->changeKeys(function (&$k) use ($m) {
             $k['mode'] = $m;
@@ -131,7 +131,7 @@ final class Payments {
     public function stripe(bool $live): Stripe {
         $k = $this->keys()[$live ? 'live' : 'test']['key'] ?? '';
         if ($k === '') {
-            throw new PayError('There is no ' . ($live ? 'live' : 'test') . ' Stripe key saved.');
+            throw new PayError(tr('There is no {0} Stripe key saved.', $live ? 'live' : 'test'));
         }
         return new Stripe($k);
     }
@@ -154,14 +154,16 @@ final class Payments {
     public function saveKey(string $which, #[\SensitiveParameter] string $key): void {
         $live = $which === 'live';
         if (!preg_match('/^(sk|rk)_(test|live)_[A-Za-z0-9_]{16,250}$/D', $key, $m)) {
-            throw new PayError("That does not look like a Stripe secret key. It should start with rk_{$which}_");
+            throw new PayError(tr('That does not look like a Stripe secret key. It should start with {0}', "rk_{$which}_"));
         }
         if (($m[2] === 'live') !== $live) {
-            throw new PayError("That is a {$m[2]} key. This box is for the $which one.");
+            throw new PayError(tr('That is a {0} key. This box is for the {1} one.', $m[2], $which));
         }
         if ($live && $m[1] === 'sk') {
             throw new PayError(
-                'That key can do everything in your Stripe account. Make a restricted key with only the four permissions listed.',
+                tr(
+                    'That key can do everything in your Stripe account. Make a restricted key with only the four permissions listed.',
+                ),
             );
         }
         $s = new Stripe($key);
@@ -172,7 +174,7 @@ final class Payments {
                 $s->$do($path);
             } catch (PayError $e) {
                 if ($e->status === 401) {
-                    throw new PayError('Stripe does not recognise that key. Check you copied all of it.');
+                    throw new PayError(tr('Stripe does not recognise that key. Check you copied all of it.'));
                 }
                 if ($e->status === 403) {
                     $missing[] = $label;
@@ -183,7 +185,7 @@ final class Payments {
         }
         if ($missing) {
             throw new PayError(
-                'That key is missing: ' . implode(', ', $missing) . '. Change the key in Stripe, then save it here again.',
+                tr('That key is missing: {0}. Change the key in Stripe, then save it here again.', implode(', ', $missing)),
             );
         }
         $this->dropHooks($s, [$url, $this->keys()[$which]['hook_url'] ?? $url]);
@@ -194,7 +196,7 @@ final class Payments {
             'description' => ORT_NAME,
         ]);
         if (empty($w['secret'])) {
-            throw new PayError('Stripe did not set up payment notices. Try again.');
+            throw new PayError(tr('Stripe did not set up payment notices. Try again.'));
         }
         $this->changeKeys(function (&$k) use ($which, $key, $w, $url) {
             $k[$which] = ['key' => $key, 'hook' => $w['secret'], 'hook_url' => $url, 'heard' => 0];
@@ -246,7 +248,7 @@ final class Payments {
     /** Change a ticket's requests. $fn also gets save(), to keep each id as soon as Stripe returns it. */
     private function change(string $t, callable $fn) {
         if (!Tickets::validId($t)) {
-            throw new PayError('That ticket was not found.');
+            throw new PayError(tr('That ticket was not found.'));
         }
         return $this->files->locked("pay-$t", function () use ($t, $fn) {
             $r = $this->get($t);
@@ -262,7 +264,7 @@ final class Payments {
     public function forget(string $t): void {
         foreach ($this->get($t)['items'] as $i) {
             if (in_array($i['state'], ['making', 'open'], true)) {
-                throw new PayError('This ticket has a payment waiting. Cancel that first.');
+                throw new PayError(tr('This ticket has a payment waiting. Cancel that first.'));
             }
         }
         $this->files->remove("payments/$t.json");
@@ -306,11 +308,11 @@ final class Payments {
     public function ask(array $ticket, $pid, $kind, array $lines): array {
         $live = $this->mode();
         if ($live === 'off') {
-            throw new PayError('Card payments are not switched on.');
+            throw new PayError(tr('Card payments are not switched on.'));
         }
         $live = $live === 'live';
         if (!is_string($pid) || !preg_match('/^[a-f0-9]{16}$/D', $pid) || !in_array($kind, ['fee', 'bill'], true)) {
-            throw new PayError('That request was not understood.');
+            throw new PayError(tr('That request was not understood.'));
         }
         $s = setting();
         $cur = $s['currency'];
@@ -318,18 +320,18 @@ final class Payments {
         if ($kind === 'fee') {
             $lines = [['d' => $s['fee_label'], 'p' => $s['fee_amount']]];
             if ($s['fee_amount'] < 1) {
-                throw new PayError('Set your fee in Settings first.');
+                throw new PayError(tr('Set your fee in Settings first.'));
             }
         }
         $total = array_sum(array_column($lines, 'p'));
         if (!$lines || count($lines) > 20) {
-            throw new PayError('A bill needs between 1 and 20 lines.');
+            throw new PayError(tr('A bill needs between 1 and 20 lines.'));
         }
         if ($total < $min || $total > self::MAX) {
-            throw new PayError('The total must be between ' . money($min) . ' and ' . money(self::MAX) . '.');
+            throw new PayError(tr('The total must be between {0} and {1}.', money($min), money(self::MAX)));
         }
         if ($ticket['customer']['email'] === '') {
-            throw new PayError('Add the customer\'s email address first.');
+            throw new PayError(tr('Add the customer\'s email address first.'));
         }
         return $this->change($ticket['id'], function (&$r) use ($pid, $kind, $lines, $ticket, $live, $total, $cur, $s) {
             if (isset($r['items'][$pid])) {
@@ -340,17 +342,17 @@ final class Payments {
                     continue;
                 }
                 if (in_array($i['state'], ['making', 'open'], true)) {
-                    throw new PayError('There is already one waiting to be paid. Cancel it first.');
+                    throw new PayError(tr('There is already one waiting to be paid. Cancel it first.'));
                 }
                 if ($kind === 'fee' && $i['state'] === 'paid' && $i['refunded'] < $i['amount']) {
-                    throw new PayError('That fee has already been paid.');
+                    throw new PayError(tr('That fee has already been paid.'));
                 }
             }
             return $r['items'][$pid] = [
                 'id' => $pid,
                 'token' => bin2hex(random_bytes(16)),
                 'kind' => $kind,
-                'label' => $kind === 'fee' ? $s['fee_label'] : 'Repair bill',
+                'label' => $kind === 'fee' ? $s['fee_label'] : tr('Repair bill'),
                 'live' => $live,
                 'currency' => $cur,
                 'amount' => $total,
@@ -369,7 +371,7 @@ final class Payments {
                 'told' => false,
                 'told_dispute' => false,
                 'build' => [
-                    'name' => $ticket['customer']['name'] ?: 'Customer',
+                    'name' => $ticket['customer']['name'] ?: tr('Customer'),
                     'email' => $ticket['customer']['email'],
                     'done' => 0,
                     'try' => ['c' => 0, 'i' => 0, 'l' => 0, 'f' => 0],
@@ -383,7 +385,7 @@ final class Payments {
     public function build(string $t, $pid): array {
         return $this->change($t, function (&$r, $save) use ($t, $pid) {
             if (!is_string($pid) || !isset($r['items'][$pid])) {
-                throw new PayError('That payment was not found.');
+                throw new PayError(tr('That payment was not found.'));
             }
             $i = &$r['items'][$pid];
             if ($i['state'] !== 'making') {
@@ -391,7 +393,7 @@ final class Payments {
             }
             // Stripe remembers repeats for 24 hours. After that, starting again is safer.
             if ($i['created'] < time() - 20 * 3600) {
-                throw new PayError('This request is too old to finish. Cancel it and make a new one.');
+                throw new PayError(tr('This request is too old to finish. Cancel it and make a new one.'));
             }
             $s = $this->stripe($i['live']);
             $b = &$i['build'];
@@ -435,7 +437,7 @@ final class Payments {
                             'days_until_due' => setting('due_days'),
                             'auto_advance' => false,
                             'pending_invoice_items_behavior' => 'exclude',
-                            'custom_fields' => [['name' => 'Repair number', 'value' => $t]],
+                            'custom_fields' => [['name' => tr('Repair number'), 'value' => $t]],
                             'metadata' => ['ort_ticket' => $t, 'ort_payment' => $pid],
                             'rendering' => [
                                 'pdf' => ['page_size' => in_array($cur, ['usd', 'cad', 'mxn'], true) ? 'letter' : 'a4'],
@@ -469,7 +471,7 @@ final class Payments {
             // Never let an invoice out that is not exactly what was asked for.
             $now = $step('f', fn($k) => $s->get('/v1/invoices/' . $i['invoice']));
             if ($now['total'] !== $i['amount'] || $now['currency'] !== $cur || $now['livemode'] !== $i['live']) {
-                $i['error'] = 'The invoice total did not match, so it was not sent.';
+                $i['error'] = tr('The invoice total did not match, so it was not sent.');
                 $save();
                 throw new PayError($i['error']);
             }
@@ -484,8 +486,9 @@ final class Payments {
             $i['error'] = '';
             if ($now['status'] !== 'open') {
                 $i['state'] = 'void';
-                $i['error'] =
-                    'Stripe closed this invoice without charging anyone. That happens when the amount is below its minimum.';
+                $i['error'] = tr(
+                    'Stripe closed this invoice without charging anyone. That happens when the amount is below its minimum.',
+                );
                 $save();
                 throw new PayError($i['error']);
             }
@@ -499,7 +502,7 @@ final class Payments {
     public function sync(string $t, $pid, bool $claim = true): array {
         return $this->change($t, function (&$r) use ($t, $pid, $claim) {
             if (!is_string($pid) || !isset($r['items'][$pid])) {
-                throw new PayError('That payment was not found.');
+                throw new PayError(tr('That payment was not found.'));
             }
             $i = &$r['items'][$pid];
             if ($i['invoice'] === '' || in_array($i['state'], ['making', 'void'], true)) {
@@ -513,7 +516,7 @@ final class Payments {
                 $inv['livemode'] !== $i['live'] ||
                 $inv['total'] !== $i['amount']
             ) {
-                throw new PayError('Stripe\'s invoice does not match this request.');
+                throw new PayError(tr('Stripe\'s invoice does not match this request.'));
             }
             $i['state'] =
                 ['paid' => 'paid', 'void' => 'void', 'open' => 'open', 'uncollectible' => 'open'][$inv['status']] ?? $i['state'];
@@ -564,7 +567,7 @@ final class Payments {
     public function cancel(string $t, $pid): array {
         $this->change($t, function (&$r) use ($pid) {
             if (!is_string($pid) || !isset($r['items'][$pid])) {
-                throw new PayError('That payment was not found.');
+                throw new PayError(tr('That payment was not found.'));
             }
             $i = &$r['items'][$pid];
             if (!in_array($i['state'], ['making', 'open'], true)) {
@@ -686,14 +689,20 @@ final class Payments {
         $amt = money($i['amount'], $i['currency']);
         if ($news === 'paid') {
             mail_shop(
-                "{$tag}Paid: $amt for $t",
-                "{$i['label']} for $t has been paid.\n\nAmount: $amt\nInvoice: {$i['number']}" .
-                    ($i['live'] ? '' : "\n\nThis was a test. No real money has moved."),
+                $tag . tr('Paid: {0} for {1}', $amt, $t),
+                tr('{0} for {1} has been paid.', $i['label'], $t) .
+                    "\n\n" .
+                    tr('Amount: {0}', $amt) .
+                    "\n" .
+                    tr('Invoice: {0}', $i['number']) .
+                    ($i['live'] ? '' : "\n\n" . tr('This was a test. No real money has moved.')),
             );
         } else {
             mail_shop(
-                "{$tag}Payment disputed: $t",
-                "A customer has asked their bank to reverse the $amt payment for $t (invoice {$i['number']}).\n\nStripe gives you a deadline to reply. Open Disputes in your Stripe dashboard to see it.",
+                $tag . tr('Payment disputed: {0}', $t),
+                tr('A customer has asked their bank to reverse the {0} payment for {1} (invoice {2}).', $amt, $t, $i['number']) .
+                    "\n\n" .
+                    tr('Stripe gives you a deadline to reply. Open Disputes in your Stripe dashboard to see it.'),
             );
         }
     }
@@ -703,11 +712,15 @@ final class Payments {
         $note = setting($i['kind'] === 'fee' ? 'fee_note' : 'bill_note');
         $dev = Tickets::device($t);
         $l = [
-            $t['customer']['name'] !== '' ? "Hello {$t['customer']['name']}," : 'Hello,',
+            $t['customer']['name'] !== '' ? tr('Hello {0},', $t['customer']['name']) : tr('Hello,'),
             '',
-            ($i['kind'] === 'fee' ? "{$i['label']} for repair {$t['id']}" : "The bill for repair {$t['id']}") .
-            ($dev !== '' ? " ($dev)" : '') .
-            ' is ready to pay.',
+            $i['kind'] === 'fee'
+                ? ($dev !== ''
+                    ? tr('{0} for repair {1} ({2}) is ready to pay.', $i['label'], $t['id'], $dev)
+                    : tr('{0} for repair {1} is ready to pay.', $i['label'], $t['id']))
+                : ($dev !== ''
+                    ? tr('The bill for repair {0} ({1}) is ready to pay.', $t['id'], $dev)
+                    : tr('The bill for repair {0} is ready to pay.', $t['id'])),
             '',
         ];
         if ($i['kind'] === 'bill') {
@@ -717,24 +730,26 @@ final class Payments {
         }
         array_push(
             $l,
-            'Total: ' . $amt,
+            tr('Total: {0}', $amt),
             '',
-            'Pay here:',
+            tr('Pay here:'),
             $this->link($t['id'], $i),
             '',
-            'The link opens a secure payment page run by Stripe, where you can also download your invoice. Our website never sees your card details.',
+            tr(
+                'The link opens a secure payment page run by Stripe, where you can also download your invoice. Our website never sees your card details.',
+            ),
             '',
         );
         if ($note !== '') {
             array_push($l, $note, '');
         }
-        array_push($l, 'If you have any questions, reply to this email.', '', setting('shop_name'));
-        $subject = ($i['kind'] === 'fee' ? $i['label'] : 'Your repair bill') . " for {$t['id']}: $amt";
+        array_push($l, tr('If you have any questions, reply to this email.'), '', setting('shop_name'));
+        $subject = tr('{0} for {1}: {2}', $i['kind'] === 'fee' ? $i['label'] : tr('Your repair bill'), $t['id'], $amt);
         $to = $t['customer']['email'];
         if (!$i['live']) {
             array_unshift(
                 $l,
-                'TEST: this is what the customer would get. It was sent only to you, and no real money can move.',
+                tr('TEST: this is what the customer would get. It was sent only to you, and no real money can move.'),
                 '',
             );
             $subject = "[TEST] $subject";
@@ -792,16 +807,17 @@ final class Payments {
                 if ($i['live'] === $test || !in_array($i['state'], ['open', 'paid'], true)) {
                     continue;
                 }
+                $amt = money($i['amount'], $i['currency']);
                 $word = $i['disputed']
-                    ? 'disputed'
+                    ? tr('{0} disputed', $amt)
                     : ($i['state'] === 'open'
-                        ? 'unpaid'
+                        ? tr('{0} unpaid', $amt)
                         : ($i['refunded'] >= $i['amount']
-                            ? 'refunded'
+                            ? tr('{0} refunded', $amt)
                             : ($i['refunded']
-                                ? 'part refunded'
-                                : 'paid')));
-                $out[$r['ticket']][] = [money($i['amount'], $i['currency']) . ' ' . $word, $word === 'paid'];
+                                ? tr('{0} part refunded', $amt)
+                                : tr('{0} paid', $amt))));
+                $out[$r['ticket']][] = [$word, !$i['disputed'] && $i['state'] === 'paid' && !$i['refunded']];
             }
         }
         return $out;

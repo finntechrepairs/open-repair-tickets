@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.0.4';
+const ORT_VERSION = '1.1.0';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -66,6 +66,86 @@ function ort_tickets(): Tickets {
     return $t ??= new Tickets(ort_files());
 }
 
+/* ---- wording ------------------------------------------------------------- */
+
+/** The languages the app comes in, as code => the language's own name. English is built in.
+ *  Every other one is a file in assets/lang/, which the pages load too. */
+function ort_languages(): array {
+    static $all = null;
+    if ($all === null) {
+        $all = ['en' => 'English'];
+        foreach (glob(ORT_ROOT . '/assets/lang/*.js') ?: [] as $f) {
+            $code = basename($f, '.js');
+            $name = ort_wording($code)['@name'] ?? '';
+            if (is_string($name) && $name !== '') {
+                $all[$code] = $name;
+            }
+        }
+    }
+    return $all;
+}
+/** The wording of one language: English text => that language's text. */
+function ort_wording(string $code): array {
+    static $got = [];
+    if (!isset($got[$code])) {
+        $got[$code] = [];
+        $f = ORT_ROOT . '/assets/lang/' . $code . '.js';
+        if (preg_match('/^[a-z]{2,3}(-[A-Z]{2})?$/D', $code) && is_file($f)) {
+            // The file is "ORT_LANG = { ... };" so that a page can load it as a script. The part in brackets is JSON.
+            $s = (string) file_get_contents($f);
+            $from = strpos($s, '{');
+            $to = strrpos($s, '}');
+            $j = $from !== false && $to !== false ? json_decode(substr($s, $from, $to - $from + 1), true) : null;
+            $got[$code] = is_array($j) ? $j : [];
+        }
+    }
+    return $got[$code];
+}
+/** The language in use: the shop's, unless one is given for this request (the setup page does that). */
+function ort_language(?string $use = null): string {
+    static $now = null;
+    if ($use !== null) {
+        $now = isset(ort_languages()[$use]) ? $use : 'en';
+    }
+    if ($now === null) {
+        $l = setting('language');
+        $now = is_string($l) && isset(ort_languages()[$l]) ? $l : 'en';
+    }
+    return $now;
+}
+/** Wording in the shop's language: tr('Hello {0},', $name). Anything a language does not have stays in English. */
+function tr(string $s, ...$a): string {
+    $l = ort_language();
+    if ($l !== 'en') {
+        $w = ort_wording($l)[$s] ?? null;
+        $s = is_string($w) && $w !== '' ? $w : $s;
+    }
+    return $a
+        ? (string) preg_replace_callback(
+            '/\{(\d+)\}/',
+            fn($m) => array_key_exists((int) $m[1], $a) ? (string) $a[(int) $m[1]] : $m[0],
+            $s,
+        )
+        : $s;
+}
+/** The lists a new shop starts with, in its language. The shop can change them all in Settings. */
+function ort_starting_lists(): array {
+    return [
+        'labels' => Tickets::stages(),
+        'devices' => [
+            tr('Phone'),
+            tr('Tablet'),
+            tr('Laptop'),
+            tr('Desktop PC'),
+            tr('Graphics card'),
+            tr('Games console'),
+            tr('Something else'),
+        ],
+        'returns' => [tr('I will collect it'), tr('Post it back to me')],
+        'fee_label' => 'Diagnostic fee',
+    ];
+}
+
 /* ---- the shop's settings ------------------------------------------------ */
 
 /** Currencies the app can show: symbol, and the least a card payment can be
@@ -106,6 +186,7 @@ function ort_defaults(): array {
         'prefix' => 'FIX',
         'timezone' => 'UTC',
         'currency' => 'gbp',
+        'language' => 'en',
         'theme' => 'dark',
         'accent' => '#4aa3ff',
         'labels' => Tickets::STAGES,
@@ -211,7 +292,7 @@ function body(): array {
         // Nothing the pages send is near this size. Reading more would only use up the server's memory.
         $raw = (string) file_get_contents('php://input', false, null, 0, 300001);
         if (strlen($raw) > 300000) {
-            throw new UserError('That is too long.', 413);
+            throw new UserError(tr('That is too long.'), 413);
         }
         $j = json_decode($raw, true, 16);
         $b = is_array($j) ? $j : [];
@@ -241,9 +322,9 @@ function answer(callable $fn): never {
         reply(['ok' => false, 'error' => $e->getMessage(), 'kind' => $e->kind], $e->http);
     } catch (Throwable $e) {
         error_log(ORT_NAME . ': ' . $e->getMessage() . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
-        reply(['ok' => false, 'error' => 'Something went wrong on the server. Please try again.'], 500);
+        reply(['ok' => false, 'error' => tr('Something went wrong on the server. Please try again.')], 500);
     }
-    reply(['ok' => false, 'error' => 'Not found'], 404);
+    reply(['ok' => false, 'error' => tr('Not found')], 404);
 }
 
 function is_https(): bool {
@@ -295,7 +376,13 @@ function page(string $title, array $scripts, array $boot, int $up, int $code = 2
     $look = '?v=' . substr(md5($s['accent'] . $s['theme'] . ORT_VERSION), 0, 8);
     http_response_code($code);
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="en" data-theme="',
+    $lang = ort_language();
+    $dir = (ort_wording($lang)['@dir'] ?? '') === 'rtl' ? 'rtl' : 'ltr'; // Arabic, for one, reads right to left
+    echo '<!DOCTYPE html><html lang="',
+        h($lang),
+        '" dir="',
+        $dir,
+        '" data-theme="',
         h($s['theme']),
         '"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"><meta name="robots" content="noindex, nofollow">',
@@ -315,7 +402,10 @@ function page(string $title, array $scripts, array $boot, int $up, int $code = 2
         '">',
         $html;
     if ($scripts) {
-        echo '<noscript><p class="plain">This page needs JavaScript turned on.</p></noscript>';
+        echo '<noscript><p class="plain">', h(tr('This page needs JavaScript turned on.')), '</p></noscript>';
+        if ($lang !== 'en') {
+            echo '<script src="', $b, 'assets/lang/', h($lang), '.js', $v, '"></script>';
+        }
     }
     foreach ($scripts as $f) {
         echo '<script src="',
@@ -352,8 +442,10 @@ function need_https(int $up): void {
         return;
     }
     notice(
-        'This page needs https',
-        'Your browser is using an unencrypted connection. Change http:// to https:// at the start of the address. If that does not work, turn on SSL for this website first. Most hosts include it free.',
+        tr('This page needs https'),
+        tr(
+            'Your browser is using an unencrypted connection. Change http:// to https:// at the start of the address. If that does not work, turn on SSL for this website first. Most hosts include it free.',
+        ),
         403,
         $up,
     );

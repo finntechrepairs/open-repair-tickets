@@ -6,6 +6,36 @@ Most things can be changed in **Settings**, without touching any code.
 
 Under **Settings**, **Shop** you can set your shop name, a dark or light theme and an accent colour. Text on the accent colour turns black or white by itself so it stays readable. Your shop name on customer pages links to your website, and you can add a link to your privacy policy.
 
+## Language
+
+The app comes in English, Spanish, French, German and Arabic. You choose one at the top of the setup page, which starts in your browser's language if the app has it. To change it later, go to **Settings**, **Shop**, **Language**.
+
+The language is for the whole shop: your pages, your customers' pages, the emails they get and error messages. Arabic pages read right to left.
+
+Things to know:
+
+- **The translations have not been checked by native speakers.** The English wording was written by a person. The Spanish, French, German and Arabic were translated by machine. Please read your customer emails once before relying on them, and send corrections as a pull request or an issue on GitHub.
+- Stage names, kinds of device, ways to get it back and the fee's name are your own lists. They start in your language. If you change the language later, any list you have not edited changes with it, and any you have edited stays as you wrote it.
+- Messages and history already on a ticket stay in the language they were written in.
+- Amounts are written the same way in every language, such as 1,250.50.
+- The guides are in English only.
+
+### Correcting or adding a language
+
+Each language is one file in `repairs/assets/lang/`, named with its language code, such as `es.js`. English is built into the code and has no file.
+
+To correct a translation, open the file in a text editor. Each line has the English wording on the left and the translation on the right. Change the right-hand side and save.
+
+To add a language:
+
+1. Copy `es.js` to a new file named with the [code of your language](https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes), such as `it.js` for Italian.
+2. Change `"@name"` near the top to the language's own name, such as `"Italiano"`. For a language written right to left, add the line `"@dir": "rtl",` under it, as `ar.js` has.
+3. Translate the right-hand side of every line. Leave the left-hand side alone.
+4. Keep `{0}`, `{1}` and so on: they are where a name, number or date goes. You can move them within the sentence.
+5. Keep file names and product names as they are, such as `config.php`, Stripe and SMTP.
+
+The new language then appears on the setup page and in Settings. If you have Python, `python3 tests/test_languages.py` checks that a file is complete and that no placeholder was lost.
+
 ## Currency
 
 You choose your currency on the setup page. To change it, go to **Settings**, **Shop**, **Currency**. It is used for quotes, parts, bills and emails, on your pages and the customer's.
@@ -69,6 +99,7 @@ You are welcome to. It is plain PHP, JavaScript and CSS with no build step, so y
 | The customer page | `assets/customer.js` and `index.php` |
 | The request form | `assets/request.js` and `request/index.php` |
 | Currencies | `ORT_CURRENCIES` near the top of `lib/boot.php` (symbol, and the smallest card payment in pennies or cents), and the names in `assets/setup.js` |
+| Wording in another language | `assets/lang/`, one file for each language |
 
 Two things to know:
 

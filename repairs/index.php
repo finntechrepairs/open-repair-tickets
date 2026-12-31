@@ -34,13 +34,13 @@ if ($api !== '') {
             reply($t ? customer_view($t) : ['view' => null]);
         }
         if (method() !== 'POST') {
-            throw new UserError('Not found', 404);
+            throw new UserError(tr('Not found'), 404);
         }
 
         if ($api === 'open') {
             // Only this site's own pages can send this header.
             if (!isset($_SERVER['HTTP_X_ORT'])) {
-                throw new UserError('Not found', 404);
+                throw new UserError(tr('Not found'), 404);
             }
             $in = body();
             limit('open', visitor(), 20, 900);
@@ -65,7 +65,7 @@ if ($api !== '') {
                 !hash_equals(ort_sign('email|' . strtolower($t['customer']['email'])), ort_sign('email|' . strtolower($mail)))
             ) {
                 throw new UserError(
-                    "Those details didn't match. Check the repair number and the email address you gave us.",
+                    tr("Those details didn't match. Check the repair number and the email address you gave us."),
                     404,
                     'match',
                 );
@@ -76,10 +76,10 @@ if ($api !== '') {
 
         $t = visit();
         if (!$t) {
-            throw new UserError('Your visit has ended. Please enter your repair number again.', 401, 'ended');
+            throw new UserError(tr('Your visit has ended. Please enter your repair number again.'), 401, 'ended');
         }
         if (!hash_equals(visit_code($t), (string) ($_SERVER['HTTP_X_ORT'] ?? ''))) {
-            throw new UserError('This page is out of date. Please reload it.', 403, 'ended');
+            throw new UserError(tr('This page is out of date. Please reload it.'), 403, 'ended');
         }
         $id = $t['id'];
         $board = ort_tickets();
@@ -92,16 +92,16 @@ if ($api !== '') {
         if ($api === 'message') {
             $text = text(body()['text'] ?? '', 2000);
             if ($text === '') {
-                throw new UserError('Write a message first.');
+                throw new UserError(tr('Write a message first.'));
             }
             limit('message', $id, 20, 3600);
             if (count(array_filter($t['history'], fn($x) => $x['kind'] === 'customer')) >= 300) {
-                throw new UserError('This repair has reached its limit for messages. Please email us instead.', 409);
+                throw new UserError(tr('This repair has reached its limit for messages. Please email us instead.'), 409);
             }
             $t = $board->change($id, function (&$t) use ($text) {
                 Tickets::log($t, 'customer', $text, 'customer');
             });
-            mail_shop("New message on repair $id", "The customer sent a message about $id:\n\n$text");
+            mail_shop(tr('New message on repair {0}', $id), tr('The customer sent a message about {0}:', $id) . "\n\n$text");
             reply(customer_view($t));
         }
         if ($api === 'answer') {
@@ -109,57 +109,58 @@ if ($api !== '') {
             $what = $in['what'] ?? '';
             $note = text($in['note'] ?? '', 1000);
             if (!in_array($what, ['approved', 'declined'], true)) {
-                throw new UserError('That was not understood.');
+                throw new UserError(tr('That was not understood.'));
             }
             $t = $board->change($id, function (&$t) use ($what, $note, $in) {
                 if ($t['status'] !== 'quote_sent' || $t['quote'] === null || $t['decision']) {
-                    throw new UserError('This quote is no longer waiting for an answer. Please reload the page.', 409);
+                    throw new UserError(tr('This quote is no longer waiting for an answer. Please reload the page.'), 409);
                 }
                 if ($t['quote'] !== ($in['amount'] ?? null)) {
-                    throw new UserError('The quote has just changed. Please reload the page and check it again.', 409);
+                    throw new UserError(tr('The quote has just changed. Please reload the page and check it again.'), 409);
                 }
                 $t['decision'] = ['what' => $what, 'amount' => $t['quote'], 'ts' => time()];
                 Tickets::log(
                     $t,
                     'customer',
-                    ($what === 'approved' ? 'Approved' : 'Declined') .
-                        ' the quote of ' .
-                        money($t['quote']) .
-                        ($note !== '' ? ': ' . $note : ''),
+                    ($what === 'approved'
+                        ? tr('Approved the quote of {0}', money($t['quote']))
+                        : tr('Declined the quote of {0}', money($t['quote']))) . ($note !== '' ? ': ' . $note : ''),
                     'customer',
                 );
             });
             mail_shop(
-                "Quote $what: $id",
-                "The customer has $what the quote of " .
-                    money($t['decision']['amount']) .
-                    " for $id." .
-                    ($note !== '' ? "\n\nTheir note: $note" : ''),
+                $what === 'approved' ? tr('Quote approved: {0}', $id) : tr('Quote declined: {0}', $id),
+                ($what === 'approved'
+                    ? tr('The customer has approved the quote of {0} for {1}.', money($t['decision']['amount']), $id)
+                    : tr('The customer has declined the quote of {0} for {1}.', money($t['decision']['amount']), $id)) .
+                    ($note !== '' ? "\n\n" . tr('Their note: {0}', $note) : ''),
             );
             reply(customer_view($t));
         }
         if ($api === 'upload') {
             if (!setting('photos_on')) {
-                throw new UserError('Photos are switched off.', 403);
+                throw new UserError(tr('Photos are switched off.'), 403);
             }
             limit('upload', visitor(), 40, 3600);
             limit('upload-day', visitor(), 60, 86400);
             if (count(array_filter($t['files'], fn($f) => $f['from'] === 'customer')) >= 20) {
-                throw new UserError('You have reached the limit of 20 photos for this repair.', 409, 'full');
+                throw new UserError(tr('You have reached the limit of 20 photos for this repair.'), 409, 'full');
             }
             $up = $_FILES['file'] ?? null;
             if (is_array($up) && ($up['error'] ?? null) === UPLOAD_ERR_OK) {
                 // So strangers cannot fill the website's disk. Only real files count, and one place cannot use it all up.
                 limit('upload-all', 'all', 400, 86400);
             }
-            $t = $board->attach($id, $up, 'customer', 15, 'Sent a photo: ', 'customer', 20);
+            $t = $board->attach($id, $up, 'customer', 15, tr('Sent a photo:') . ' ', 'customer', 20);
             // One email for a batch of photos, not one each.
             $sent = array_filter(
                 $t['history'],
-                fn($x) => $x['kind'] === 'customer' && str_starts_with($x['text'], 'Sent a photo: ') && $x['ts'] > time() - 600,
+                fn($x) => $x['kind'] === 'customer' &&
+                    str_starts_with($x['text'], tr('Sent a photo:') . ' ') &&
+                    $x['ts'] > time() - 600,
             );
             if (count($sent) === 1) {
-                mail_shop("New photos on repair $id", "The customer is sending photos for $id.");
+                mail_shop(tr('New photos on repair {0}', $id), tr('The customer is sending photos for {0}.', $id));
             }
             reply(customer_view($t));
         }
@@ -170,4 +171,4 @@ $scripts = ['common.js', 'customer.js'];
 if (turnstile_on()) {
     array_unshift($scripts, 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
 }
-page('My repair | ' . setting('shop_name'), $scripts, customer_boot(), 0);
+page(tr('My repair') . ' | ' . setting('shop_name'), $scripts, customer_boot(), 0);

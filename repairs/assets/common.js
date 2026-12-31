@@ -2,6 +2,13 @@
    Text is always added as text, never as HTML, so nothing a customer types
    can run as code. */
 "use strict";
+
+/* Wording. The tr function gives its text in the shop's language, with {0}, {1} and so on replaced by what follows.
+ * The page loads a file from assets/lang/ that sets ORT_LANG. Anything that file lacks stays in English. */
+const LANG = window.ORT_LANG || {};
+const tr = (s, ...a) => (LANG[s] || s).replace(/\{(\d+)\}/g, (m, i) => (i in a ? a[i] : m));
+/* Dates follow the shop's language. In English they follow the browser, as British and American dates differ. */
+const LOCALE = document.documentElement.lang === "en" ? undefined : document.documentElement.lang;
 const BOOT = JSON.parse(document.body.dataset.boot);
 const $ = (sel, from = document) => from.querySelector(sel);
 
@@ -63,19 +70,19 @@ async function ask(action, body, opts = {}) {
   try {
     r = await fetch("index.php?api=" + action + (opts.query || ""), init);
   } catch {
-    throw new Error("No connection. Check your internet and try again.");
+    throw new Error(tr("No connection. Check your internet and try again."));
   }
   try {
     j = await r.json();
   } catch {
     throw new Error(
       r.status === 413
-        ? "That file is too big for this website."
-        : "The website did not answer properly (" + r.status + "). Please try again.",
+        ? tr("That file is too big for this website.")
+        : tr("The website did not answer properly ({0}). Please try again.", r.status),
     );
   }
   if (!r.ok || !j.ok) {
-    const e = new Error(j.error || "Something went wrong.");
+    const e = new Error(j.error || tr("Something went wrong."));
     e.kind = j.kind;
     e.status = r.status;
     throw e;
@@ -106,9 +113,9 @@ function readMoney(v) {
   s = /^-?\d+,\d{1,2}$/.test(s) ? s.replace(",", ".") : s.replace(/,/g, "");
   return /^-?\d{1,7}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : null;
 }
-const day = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const day = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
 const when = (ts) =>
-  new Date(ts * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(ts * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Cloudflare's spam check, if the shop uses it. .token() gives the answer; .again() asks afresh. */
 function spamCheck(action) {
@@ -156,7 +163,7 @@ function shell(title, ...kids) {
       title && h("span", null, title),
     ),
     h("main", null, ...kids),
-    BOOT.privacy ? h("footer", { class: "foot" }, h("a", { href: BOOT.privacy }, "Privacy policy")) : "",
+    BOOT.privacy ? h("footer", { class: "foot" }, h("a", { href: BOOT.privacy }, tr("Privacy policy"))) : "",
   );
   return w;
 }
