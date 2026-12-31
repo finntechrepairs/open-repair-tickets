@@ -1,0 +1,6 @@
+# Never publish a shop's own settings or data
+repairs/config.php
+repair-tickets-data/
+*.log
+__pycache__/
+.DS_Store

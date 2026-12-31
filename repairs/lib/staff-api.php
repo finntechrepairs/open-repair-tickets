@@ -1,0 +1,705 @@
+<?php
+/**
+ * Everything the staff page can ask for. Each request names one of the
+ * functions below. All but "login" and "reset" need a login, and all that
+ * change something must be a POST carrying that login's own code.
+ */
+if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    http_response_code(404);
+    exit();
+}
+
+/** The largest upload this server accepts, in MB. */
+function upload_limit(): int {
+    $mb = fn(string $k) => ($v = trim((string) ini_get($k))) === '' || (int) $v === 0
+        ? 1e6
+        : (int) $v * (['k' => 1 / 1024, 'm' => 1, 'g' => 1024][strtolower(substr($v, -1))] ?? 1 / 1048576);
+    return max(1, (int) min(30, $mb('upload_max_filesize'), $mb('post_max_size')));
+}
+/** What the staff page starts with. */
+function staff_boot(array $me): array {
+    $s = setting();
+    return [
+        'shop' => $s['shop_name'],
+        'me' => ['name' => $me['name'], 'owner' => $me['role'] === 'owner', 'totp' => $me['totp']],
+        'csrf' => $me['csrf'],
+        'version' => ORT_VERSION,
+        'symbol' => ORT_CURRENCIES[$s['currency']][0],
+        'stages' => $s['labels'],
+        'finished' => Tickets::FINISHED,
+        'partStates' => Tickets::PART_STATES,
+        'priorities' => Tickets::PRIORITIES,
+        'devices' => $s['devices'],
+        'returns' => $s['returns'],
+        'fee' => ['label' => $s['fee_label'], 'amount' => $s['fee_amount']],
+        'maxMb' => upload_limit(),
+    ];
+}
+/** The few facts the board and list show about a ticket. */
+function summary(array $t, array $tags): array {
+    $late = $t['due'] !== '' && $t['due'] < date('Y-m-d') && !in_array($t['status'], Tickets::FINISHED, true);
+    $new = array_filter(array_slice($t['history'], $t['seen']), fn($x) => $x['kind'] === 'customer');
+    return [
+        'id' => $t['id'],
+        'stage' => $t['status'],
+        'priority' => $t['priority'],
+        'name' => $t['customer']['name'],
+        'device' => Tickets::device($t),
+        'fault' => mb_substr($t['fault'], 0, 160),
+        'due' => $t['due'],
+        'late' => $late,
+        'created' => $t['created'],
+        'parts' => count($t['parts']),
+        'files' => count($t['files']),
+        'cost' => Tickets::cost($t),
+        'archived' => $t['archived'],
+        'decision' => $t['decision']['what'] ?? '',
+        'waiting' => (bool) $new,
+        'pay' => $tags[$t['id']] ?? [],
+    ];
+}
+/** Read a list typed one per line. */
+function read_list($v, int $most): array {
+    return array_slice(
+        array_values(array_unique(array_filter(array_map(fn($x) => line($x, 80), is_string($v) ? explode("\n", $v) : [])))),
+        0,
+        $most,
+    );
+}
+
+function staff_api(string $api): void {
+    /* ---- before logging in ---- */
+    if ($api === 'login' || $api === 'reset') {
+        if (method() !== 'POST' || !isset($_SERVER['HTTP_X_ORT'])) {
+            throw new UserError('Not found', 404);
+        }
+        $in = body();
+        if ($api === 'reset') {
+            // Being able to put a file in the data folder proves this is the owner of the website.
+            limit('reset', visitor(), 10, 900);
+            $want = trim((string) @file_get_contents(ort_data('reset-login.txt'), false, null, 0, 200));
+            if (strlen($want) < 10 || !hash_equals($want, trim((string) ($in['code'] ?? '')))) {
+                throw new UserError(
+                    'That does not match. Check that reset-login.txt is in the data folder and holds a code of at least 10 characters.',
+                    403,
+                );
+            }
+            $name = Auth::readName($in['name'] ?? '');
+            if (!isset(Auth::users()[$name])) {
+                throw new UserError('There is no login with that name.', 404);
+            }
+            $hash = Auth::checkPassword($in['pass'] ?? '');
+            if (!ort_files()->remove('reset-login.txt')) {
+                throw new UserError('reset-login.txt could not be deleted, so nothing was changed.', 500);
+            }
+            Auth::save($name, ['hash' => $hash, 'totp' => '', 'totp_last' => 0]);
+            Auth::endAll($name);
+            Auth::start($name);
+            reply([]);
+        }
+        Auth::start(Auth::login($in['name'] ?? '', $in['pass'] ?? '', $in['code'] ?? ''));
+        reply([]);
+    }
+
+    $me = Auth::current();
+    if (!$me) {
+        throw new UserError('You have been logged out. Please log in again.', 401, 'login');
+    }
+    $board = ort_tickets();
+    $by = $me['name'];
+
+    /* ---- looking ---- */
+    if ($api === 'list') {
+        $tags = ort_payments()->tags();
+        reply(['tickets' => array_map(fn($t) => summary($t, $tags), $board->all()), 'csrf' => $me['csrf']]);
+    }
+    if ($api === 'get') {
+        $t = $board->get($_GET['id'] ?? '');
+        if (!$t) {
+            throw new UserError('That ticket was not found.', 404);
+        }
+        reply(['ticket' => $t]);
+    }
+    if ($api === 'file') {
+        $t = $board->get($_GET['id'] ?? '');
+        foreach ($t['files'] ?? [] as $f) {
+            if ($f['id'] === ($_GET['f'] ?? '')) {
+                $board->send($t, $f, !empty($_GET['thumb']));
+            }
+        }
+        http_response_code(404);
+        exit();
+    }
+
+    /* ---- changing: a POST with this login's code ---- */
+    if (method() !== 'POST') {
+        throw new UserError('Not found', 404);
+    }
+    if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && $api === 'upload' && !$_POST && !$_FILES) {
+        throw new UserError('That file is too big for this server. The limit is ' . upload_limit() . ' MB.', 413);
+    }
+    if (!hash_equals($me['csrf'], (string) ($_SERVER['HTTP_X_ORT'] ?? ''))) {
+        throw new UserError('This page is out of date. Please reload it.', 403, 'login');
+    }
+    $in = $api === 'upload' ? $_POST : body();
+    $id = is_string($in['id'] ?? null) ? $in['id'] : '';
+
+    $details = function (array &$t) use ($in): void {
+        foreach (['name' => 120, 'phone' => 40] as $k => $max) {
+            if (isset($in[$k])) {
+                $t['customer'][$k] = line($in[$k], $max);
+            }
+        }
+        foreach (['type' => 80, 'model' => 160, 'serial' => 80] as $k => $max) {
+            if (isset($in[$k])) {
+                $t['device'][$k] = line($in[$k], $max);
+            }
+        }
+        if (isset($in['email'])) {
+            $m = email($in['email']);
+            if ($m === '' && line($in['email'], 10) !== '') {
+                throw new UserError('That email address does not look right.');
+            }
+            $t['customer']['email'] = $m;
+        }
+        if (isset($in['fault'])) {
+            $t['fault'] = text($in['fault'], 5000);
+        }
+        if (isset($in['return'])) {
+            $t['return'] = line($in['return'], 80);
+        }
+        if (isset($in['private_note'])) {
+            $t['private_note'] = text($in['private_note'], 5000);
+        }
+        if (isset($in['priority'], Tickets::PRIORITIES[$in['priority']])) {
+            $t['priority'] = $in['priority'];
+        }
+        if (isset($in['due'])) {
+            $t['due'] = preg_match('/^\d{4}-\d\d-\d\d$/D', (string) $in['due']) ? $in['due'] : '';
+        }
+        foreach (['quote', 'labour', 'postage', 'value'] as $k) {
+            if (!array_key_exists($k, $in)) {
+                continue;
+            }
+            $v = read_money($in[$k]);
+            if (($v === null || $v < 0) && line((string) $in[$k], 20) !== '') {
+                throw new UserError('Amounts must be numbers, such as 45 or 45.50.');
+            }
+            if ($k === 'quote' && $v !== ($t['quote'] ?? null)) {
+                $t['decision'] = null;
+            } // a new price needs a new answer
+            $t[$k] = $v;
+        }
+    };
+
+    if ($api === 'create') {
+        $t = [
+            'customer' => ['name' => '', 'email' => '', 'phone' => ''],
+            'device' => ['type' => '', 'model' => '', 'serial' => ''],
+        ];
+        $details($t);
+        $t = $board->create(setting('prefix'), $t, $by);
+        reply([
+            'ticket' => $t,
+            'emailed' => empty($in['welcome']) || $t['customer']['email'] === '' ? null : mail_welcome($t, false),
+        ]);
+    }
+    if ($api === 'save') {
+        reply([
+            'ticket' => $board->change($id, function (&$t) use ($details, $by) {
+                $b = $t;
+                $details($t);
+                if (
+                    $b !== $t &&
+                    array_diff_key($b, ['priority' => 1, 'private_note' => 1]) !==
+                        array_diff_key($t, ['priority' => 1, 'private_note' => 1])
+                ) {
+                    Tickets::log($t, 'system', 'Details updated', $by);
+                }
+            }),
+        ]);
+    }
+    // Opening a ticket clears its "new from customer" mark.
+    if ($api === 'seen') {
+        $board->change($id, function (&$t) {
+            $t['seen'] = count($t['history']);
+        });
+        reply([]);
+    }
+    if ($api === 'move') {
+        $to = $in['stage'] ?? '';
+        $note = text($in['note'] ?? '', 2000);
+        $entry = '';
+        if (!is_string($to) || !isset(Tickets::STAGES[$to])) {
+            throw new UserError('That stage was not found.');
+        }
+        $t = $board->change($id, function (&$t) use ($to, $note, $by, $in, &$entry) {
+            if ($t['status'] === $to) {
+                return;
+            }
+            if ($to === 'quote_sent') {
+                if ($t['quote'] === null) {
+                    throw new UserError('Fill in the quoted price first, under Parts and cost.');
+                }
+                $t['decision'] = null;
+            }
+            $t['status'] = $to;
+            $entry = Tickets::log($t, 'stage', $note, $by, ['emailed' => null]);
+        });
+        if ($entry !== '' && !empty($in['email']) && $t['customer']['email'] !== '') {
+            $t = $board->markEmailed($id, $entry, mail_stage($t, $note));
+        }
+        reply(['ticket' => $t]);
+    }
+    if ($api === 'note') {
+        $text = text($in['text'] ?? '', 5000);
+        $reply = !empty($in['reply']);
+        $entry = '';
+        if ($text === '') {
+            throw new UserError('Write something first.');
+        }
+        $t = $board->change($id, function (&$t) use ($text, $reply, $by, &$entry) {
+            if ($reply && $t['customer']['email'] === '') {
+                throw new UserError('This ticket has no customer email address.');
+            }
+            $entry = Tickets::log($t, $reply ? 'reply' : 'note', $text, $by, $reply ? ['emailed' => null] : []);
+        });
+        if ($reply) {
+            $t = $board->markEmailed($id, $entry, mail_message($t, $text));
+        }
+        reply(['ticket' => $t]);
+    }
+    if ($api === 'part') {
+        reply([
+            'ticket' => $board->change($id, function (&$t) use ($in, $by) {
+                $n = null;
+                foreach ($t['parts'] as $k => $p) {
+                    if ($p['id'] === ($in['part'] ?? '')) {
+                        $n = $k;
+                    }
+                }
+                if (!empty($in['remove'])) {
+                    if ($n !== null) {
+                        Tickets::log($t, 'part', 'Part removed: ' . $t['parts'][$n]['name'], $by);
+                        array_splice($t['parts'], $n, 1);
+                    }
+                    return;
+                }
+                if ($n === null) {
+                    if (count($t['parts']) >= 100) {
+                        throw new UserError('This ticket already has 100 parts.');
+                    }
+                    $t['parts'][] = [
+                        'id' => bin2hex(random_bytes(6)),
+                        'name' => '',
+                        'cost' => 0,
+                        'qty' => 1,
+                        'state' => 'needed',
+                    ];
+                    $n = array_key_last($t['parts']);
+                }
+                $p = &$t['parts'][$n];
+                $new = $p['name'] === '';
+                if (isset($in['name'])) {
+                    $p['name'] = line($in['name'], 160);
+                }
+                if (isset($in['cost'])) {
+                    $c = $in['cost'] === '' ? 0 : read_money($in['cost']);
+                    if ($c === null || $c < 0) {
+                        throw new UserError('The cost must be a number, such as 4 or 4.50.');
+                    }
+                    $p['cost'] = $c;
+                }
+                if (isset($in['qty'])) {
+                    $p['qty'] = max(1, min(999, (int) $in['qty']));
+                }
+                if (isset($in['state'], Tickets::PART_STATES[$in['state']])) {
+                    $p['state'] = $in['state'];
+                }
+                if ($p['name'] === '') {
+                    throw new UserError('Give the part a name.');
+                }
+                if ($new) {
+                    Tickets::log($t, 'part', 'Part added: ' . $p['name'], $by);
+                }
+            }),
+        ]);
+    }
+    if ($api === 'upload') {
+        if (!$board->get($id)) {
+            throw new UserError('That ticket was not found.', 404);
+        }
+        reply(['ticket' => $board->attach($id, $_FILES['file'] ?? null, 'staff', upload_limit(), 'Added a file: ', $by)]);
+    }
+    if ($api === 'unfile') {
+        $gone = null;
+        $t = $board->change($id, function (&$t) use ($in, $by, &$gone) {
+            foreach ($t['files'] as $k => $f) {
+                if ($f['id'] === ($in['file'] ?? '')) {
+                    $gone = $f;
+                    array_splice($t['files'], $k, 1);
+                    Tickets::log($t, 'system', 'Deleted a file: ' . $f['name'], $by);
+                    break;
+                }
+            }
+        });
+        if ($gone) {
+            @unlink($board->filePath($t, $gone));
+            @unlink($board->filePath($t, $gone, true));
+        }
+        reply(['ticket' => $t]);
+    }
+    if ($api === 'archive') {
+        $on = !empty($in['on']);
+        reply([
+            'ticket' => $board->change($id, function (&$t) use ($on, $by) {
+                if ($t['archived'] !== $on) {
+                    $t['archived'] = $on;
+                    Tickets::log($t, 'system', $on ? 'Archived' : 'Taken out of the archive', $by);
+                }
+            }),
+        ]);
+    }
+
+    /* ---- payments on a ticket ---- */
+    $pay = ort_payments();
+    $payments = fn(array $more = []) => reply(['mode' => $pay->mode(), 'items' => $pay->forStaff($id)] + $more);
+    if ($api === 'pay_list') {
+        $payments();
+    }
+    if ($api === 'pay_sweep') {
+        // At most one check with Stripe a minute, however many people have the board open.
+        $go = ort_files()->change('sweep.json', function (&$d) {
+            if (($d['ts'] ?? 0) > time() - 60) {
+                return false;
+            }
+            $d['ts'] = time();
+            return true;
+        });
+        if ($go) {
+            tidy_up();
+        }
+        reply(['checked' => $go && $pay->keys()['mode'] !== 'off' ? $pay->sweep() : 0]);
+    }
+    if ($api === 'pay_ask' || $api === 'pay_retry') {
+        $t = $board->get($id);
+        if (!$t) {
+            throw new UserError('That ticket was not found.', 404);
+        }
+        if ($api === 'pay_ask') {
+            $lines = [];
+            foreach (array_slice(is_array($in['lines'] ?? null) ? $in['lines'] : [], 0, 21) as $x) {
+                $d = line($x['d'] ?? '', 200);
+                $p = is_array($x) ? $x['p'] ?? null : null;
+                if ($d === '' || !is_int($p) || $p === 0 || abs($p) > Payments::MAX) {
+                    throw new PayError('Every line needs a description and an amount.');
+                }
+                $lines[] = ['d' => $d, 'p' => $p];
+            }
+            $pay->ask($t, $in['pid'] ?? '', $in['kind'] ?? '', $lines);
+        }
+        $i = $pay->build($id, $in['pid'] ?? '');
+        $payments(['emailed' => $i['emailed'] ? true : $pay->mailLink($t, $i)]);
+    }
+    if ($api === 'pay_email') {
+        $t = $board->get($id);
+        $i = $pay->check($id, $in['pid'] ?? '');
+        if ($i['state'] !== 'open' || !$t) {
+            $payments(['note' => 'It is no longer waiting to be paid.']);
+        }
+        if ($i['live'] && $t['customer']['email'] === '') {
+            throw new PayError('This ticket has no customer email address.');
+        }
+        if (!$pay->mailLink($t, $i)) {
+            throw new PayError('The email did not send. Check your email settings.');
+        }
+        $payments(['emailed' => true]);
+    }
+    if ($api === 'pay_link') {
+        foreach ($pay->get($id)['items'] as $i) {
+            if ($i['id'] === ($in['pid'] ?? '') && $i['state'] === 'open') {
+                reply(['link' => $pay->link($id, $i)]);
+            }
+        }
+        throw new PayError('It is not waiting to be paid.');
+    }
+    if ($api === 'pay_cancel') {
+        $pay->cancel($id, $in['pid'] ?? '');
+        $payments();
+    }
+    if ($api === 'pay_check') {
+        $pay->check($id, $in['pid'] ?? '');
+        $payments();
+    }
+
+    /* ---- your own login ---- */
+    if ($api === 'logout') {
+        Auth::end();
+        reply([]);
+    }
+    if ($api === 'my_password' || $api === 'totp_off') {
+        limit('my-password', $by, 20, 3600);
+        if (!password_verify(substr((string) ($in['now'] ?? ''), 0, 72), Auth::users()[$by]['hash'])) {
+            throw new UserError('Your current password is not right.', 403);
+        }
+        if ($api === 'totp_off') {
+            Auth::save($by, ['totp' => '', 'totp_last' => 0]);
+            reply([]);
+        }
+        Auth::save($by, ['hash' => Auth::checkPassword($in['new'] ?? '')]);
+        Auth::endAll($by, $me['file']);
+        reply([]);
+    }
+    if ($api === 'totp_new') {
+        $k = Auth::newTotp();
+        reply([
+            'key' => $k,
+            'link' =>
+                'otpauth://totp/' .
+                rawurlencode(setting('shop_name') . ':' . $by) .
+                '?secret=' .
+                $k .
+                '&issuer=' .
+                rawurlencode(setting('shop_name')),
+        ]);
+    }
+    if ($api === 'totp_on') {
+        $k = (string) ($in['key'] ?? '');
+        if (!preg_match('/^[A-Z2-7]{32}$/D', $k)) {
+            throw new UserError('Please start again.');
+        }
+        $step = Auth::totpStep($k, (string) ($in['code'] ?? ''));
+        if ($step === null) {
+            throw new UserError(
+                'That code is not right. Check the key in your app, and that the clock on your phone is set automatically.',
+            );
+        }
+        Auth::save($by, ['totp' => $k, 'totp_last' => $step]);
+        Auth::endAll($by, $me['file']);
+        reply([]);
+    }
+
+    /* ---- the owner only ---- */
+    if ($me['role'] !== 'owner') {
+        throw new UserError('Only the owner can do that.', 403);
+    }
+    if ($api === 'destroy') {
+        $t = $board->get($id);
+        if (!$t) {
+            throw new UserError('That ticket was not found.', 404);
+        }
+        if (!$t['archived']) {
+            throw new UserError('Archive it first.', 409);
+        }
+        $pay->forget($id);
+        $board->destroy($id);
+        reply([]);
+    }
+    if ($api === 'settings') {
+        reply(owner_settings($pay));
+    }
+    if ($api === 'settings_save') {
+        save_settings($in);
+        reply(owner_settings($pay) + ['boot' => staff_boot($me)]);
+    }
+    if ($api === 'mail_test') {
+        limit('mail-test', $by, 20, 3600);
+        if (
+            !send_mail(
+                setting('shop_email'),
+                'Test email from ' . setting('shop_name'),
+                "This is a test from your repair tickets.\n\nIf you can read it, email is working. If it went to your spam folder, read the email page of the guide.",
+            )
+        ) {
+            throw new UserError(ort_files()->read('mail-status.json')['error'] ?? 'It did not send.', 502);
+        }
+        reply(['to' => setting('shop_email')]);
+    }
+    if ($api === 'user_add') {
+        $n = Auth::readName($in['name'] ?? '');
+        if (isset(Auth::users()[$n])) {
+            throw new UserError('There is already a login with that name.', 409);
+        }
+        Auth::save($n, [
+            'hash' => Auth::checkPassword($in['pass'] ?? ''),
+            'role' => ($in['role'] ?? '') === 'owner' ? 'owner' : 'staff',
+        ]);
+        reply(owner_settings($pay));
+    }
+    if ($api === 'user_remove') {
+        $n = strtolower((string) ($in['name'] ?? ''));
+        if ($n === $by) {
+            throw new UserError('You cannot remove your own login.', 409);
+        }
+        ort_files()->change('users.json', function (&$u) use ($n) {
+            unset($u[$n]);
+        });
+        Auth::endAll($n);
+        reply(owner_settings($pay));
+    }
+    $which = in_array($in['which'] ?? '', ['test', 'live'], true) ? $in['which'] : '';
+    if ($api === 'pay_key' && $which) {
+        $pay->saveKey($which, trim((string) ($in['key'] ?? '')));
+        reply(owner_settings($pay));
+    }
+    if ($api === 'pay_key_remove' && $which) {
+        $pay->removeKey($which);
+        reply(owner_settings($pay));
+    }
+    if ($api === 'pay_move' && $which) {
+        $pay->moveHook($which);
+        reply(owner_settings($pay));
+    }
+    if ($api === 'pay_mode' && in_array($in['mode'] ?? '', ['off', 'test', 'live'], true)) {
+        $pay->setMode($in['mode']);
+        reply(owner_settings($pay));
+    }
+}
+
+/** The settings, with passwords and keys replaced by whether there is one. */
+function owner_settings(Payments $pay): array {
+    $s = setting(null, true);
+    foreach (['mail_pass', 'turnstile_secret'] as $k) {
+        $s[$k] = $s[$k] !== '';
+    }
+    unset($s['secret']);
+    $users = [];
+    foreach (Auth::users() as $n => $u) {
+        $users[] = ['name' => (string) $n, 'role' => $u['role'], 'totp' => $u['totp'] !== ''];
+    }
+    return [
+        'settings' => $s,
+        'users' => $users,
+        'stripe' => $pay->setup(),
+        'currencies' => array_map(fn($c) => trim($c[0]), ORT_CURRENCIES),
+        'mail' => ort_files()->read('mail-status.json') ?? ['ts' => 0, 'error' => ''],
+    ];
+}
+
+/** Check and keep changed settings. Anything not mentioned stays as it is. */
+function save_settings(array $in): void {
+    $n = [];
+    foreach (
+        ['shop_name' => 80, 'fee_label' => 60, 'mail_host' => 200, 'mail_user' => 200, 'turnstile_site' => 100]
+        as $k => $max
+    ) {
+        if (isset($in[$k])) {
+            $n[$k] = line($in[$k], $max);
+        }
+    }
+    foreach (['request_intro' => 3000, 'fee_note' => 3000, 'bill_note' => 3000, 'invoice_footer' => 1000] as $k => $max) {
+        if (isset($in[$k])) {
+            $n[$k] = text($in[$k], $max);
+        }
+    }
+    foreach (['photos_on', 'request_on'] as $k) {
+        if (isset($in[$k])) {
+            $n[$k] = (bool) $in[$k];
+        }
+    }
+    foreach (['mail_pass' => 200, 'turnstile_secret' => 200] as $k => $max) {
+        if (isset($in[$k]) && is_string($in[$k]) && $in[$k] !== '') {
+            $n[$k] = mb_substr(trim($in[$k]), 0, $max);
+        }
+    }
+    if (($in['turnstile_site'] ?? null) === '') {
+        $n['turnstile_secret'] = '';
+    }
+    if (($in['mail_user'] ?? null) === '') {
+        $n['mail_pass'] = '';
+    }
+    foreach (
+        [
+            'theme' => ['dark', 'light'],
+            'proxy' => ['none', 'cloudflare'],
+            'mail_how' => ['php', 'smtp'],
+            'mail_secure' => ['starttls', 'tls', 'none'],
+            'currency' => array_keys(ORT_CURRENCIES),
+            'timezone' => DateTimeZone::listIdentifiers(),
+        ]
+        as $k => $ok
+    ) {
+        if (isset($in[$k])) {
+            if (!in_array($in[$k], $ok, true)) {
+                throw new UserError("That is not one of the choices for $k.");
+            }
+            $n[$k] = $in[$k];
+        }
+    }
+    foreach (['home_url', 'privacy_url', 'url'] as $k) {
+        if (isset($in[$k])) {
+            $n[$k] = web_address($in[$k]);
+            if ($n[$k] === '' && line($in[$k], 10) !== '') {
+                throw new UserError('Web addresses should start with https://');
+            }
+        }
+    }
+    if (isset($n['url'])) {
+        $n['url'] = rtrim($n['url'], '/');
+        if ($n['url'] === '') {
+            throw new UserError('The address of this app cannot be empty. Your emails link to it.');
+        }
+    }
+    foreach (['shop_email', 'mail_from'] as $k) {
+        if (isset($in[$k])) {
+            $n[$k] = email($in[$k]);
+            if ($n[$k] === '' && ($k === 'shop_email' || line($in[$k], 10) !== '')) {
+                throw new UserError('That email address does not look right.');
+            }
+        }
+    }
+    if (isset($n['shop_name']) && $n['shop_name'] === '') {
+        throw new UserError('Your shop needs a name.');
+    }
+    if (isset($in['prefix'])) {
+        $n['prefix'] = strtoupper(line($in['prefix'], 10));
+        if (!preg_match('/^[A-Z0-9]{2,6}$/D', $n['prefix'])) {
+            throw new UserError('Repair numbers start with 2 to 6 letters or numbers.');
+        }
+    }
+    if (isset($in['accent'])) {
+        if (!preg_match('/^#[0-9a-f]{6}$/Di', (string) $in['accent'])) {
+            throw new UserError('Choose a colour.');
+        }
+        $n['accent'] = strtolower($in['accent']);
+    }
+    if (isset($in['mail_port'])) {
+        $n['mail_port'] = (int) $in['mail_port'];
+        if ($n['mail_port'] < 1 || $n['mail_port'] > 65535) {
+            throw new UserError('The port is a number, usually 587 or 465.');
+        }
+    }
+    if (isset($in['due_days'])) {
+        $n['due_days'] = max(1, min(90, (int) $in['due_days']));
+    }
+    if (isset($in['fee_amount'])) {
+        $n['fee_amount'] = line((string) $in['fee_amount'], 20) === '' ? 0 : read_money($in['fee_amount']) ?? -1;
+        $min = ORT_CURRENCIES[$n['currency'] ?? setting('currency')][1];
+        if ($n['fee_amount'] !== 0 && ($n['fee_amount'] < $min || $n['fee_amount'] > Payments::MAX)) {
+            throw new UserError(
+                'The fee must be a number of at least ' . number_format($min / 100, 2) . ', or empty for no fee.',
+            );
+        }
+    }
+    if (isset($n['fee_label']) && $n['fee_label'] === '') {
+        $n['fee_label'] = 'Diagnostic fee';
+    }
+    if (isset($in['devices'])) {
+        $n['devices'] = read_list($in['devices'], 40);
+        if (!$n['devices']) {
+            throw new UserError('List at least one kind of device.');
+        }
+    }
+    if (isset($in['returns'])) {
+        $n['returns'] = read_list($in['returns'], 10);
+    }
+    if (is_array($in['labels'] ?? null)) {
+        foreach (Tickets::STAGES as $k => $was) {
+            $n['labels'][$k] = line($in['labels'][$k] ?? '', 30) ?: $was;
+        }
+    }
+    ort_files()->change('settings.json', function (&$s) use ($n) {
+        $s = $n + $s;
+    });
+    setting(null, true);
+}

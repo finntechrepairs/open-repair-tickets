@@ -1,0 +1,266 @@
+/* The customer's page: find a repair, then follow it. */
+"use strict";
+(function () {
+  const steps = ["received", "diagnosing", "quote_sent", "awaiting_parts", "in_progress", "ready"];
+  let v = null;
+  const take = (j) => {
+    v = j.view;
+    ask.code = j.code;
+  };
+
+  function find(message) {
+    const typed = new URLSearchParams(location.search).get("r") || "";
+    const number = field("Repair number", /^[\w -]{1,20}$/.test(typed) ? typed : "", {
+      required: true,
+      autocapitalize: "characters",
+      autocomplete: "off",
+      placeholder: BOOT.prefix + "-",
+    });
+    const email = field("Email address", "", {
+      type: "email",
+      required: true,
+      autocomplete: "email",
+      help: "The one you gave us",
+    });
+    const check = spamCheck("open"),
+      err = h("p", { class: "error", role: "alert" }, message),
+      go = h("button", { class: "btn primary wide" }, "See my repair");
+    const form = h(
+      "form",
+      { class: "panel narrow" },
+      h("h1", null, "Check your repair"),
+      h("p", { class: "muted" }, "See how it's going, send a message or answer a quote."),
+      number,
+      email,
+      check,
+      go,
+      err,
+      BOOT.request && h("p", null, "Need something repaired? ", h("a", { href: "request/" }, "Request a repair")),
+    );
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      if (check.on && !check.token()) {
+        err.textContent = "Please complete the spam check first.";
+        return;
+      }
+      go.disabled = true;
+      try {
+        ask.code = "1";
+        take(await ask("open", { number: number.box.value, email: email.box.value, check: check.token() }));
+        draw();
+      } catch (x) {
+        err.textContent = x.message;
+        go.disabled = false;
+        check.again();
+      }
+    });
+    shell("", h("div", { class: "center" }, form));
+  }
+  async function act(btn, action, body, said) {
+    await busy(btn, async () => {
+      try {
+        take(await ask(action, body));
+        draw();
+        toast(said);
+      } catch (e) {
+        if (e.kind === "ended") return find(e.message);
+        throw e;
+      }
+    });
+  }
+  const part = (title, ...kids) => h("section", null, h("h2", null, title), ...kids);
+
+  function draw() {
+    const now = v.stage === "completed" ? steps.length : steps.indexOf(v.stage);
+    shell(
+      "Repairs",
+      h(
+        "div",
+        { class: "row head" },
+        h("div", null, h("div", { class: "muted" }, v.id), h("h1", null, v.device || "Your repair")),
+        button(
+          "Close",
+          async () => {
+            try {
+              await ask("leave", {});
+            } finally {
+              history.replaceState(null, "", location.pathname);
+              find();
+            }
+          },
+          "small",
+        ),
+      ),
+      part(
+        "Progress",
+        v.stage === "cancelled"
+          ? h("p", { class: "banner bad" }, BOOT.stages.cancelled)
+          : h(
+              "ol",
+              { class: "steps" },
+              steps.map((k, i) =>
+                h(
+                  "li",
+                  { class: i < now ? "done" : i === now ? "now" : "", "aria-current": i === now ? "step" : null },
+                  BOOT.stages[k],
+                ),
+              ),
+            ),
+        v.stage !== "cancelled" && h("p", null, "Now: ", h("b", null, BOOT.stages[v.stage])),
+      ),
+      v.quote && quote(),
+      v.payments.length > 0 && part("Payments", v.payments.map(payment)),
+      part("Messages", messages(), write()),
+      BOOT.photos && part("Photos", photos()),
+    );
+  }
+  function quote() {
+    const q = v.quote;
+    if (!q.open)
+      return part(
+        "Your quote",
+        h(
+          "p",
+          { class: "banner " + (q.decision === "approved" ? "good" : "bad") },
+          "You " + q.decision + " the quote of " + q.shown + ".",
+        ),
+      );
+    const note = h("textarea", { rows: 2, placeholder: "Add a note (optional)", "aria-label": "Note" });
+    const say = (what, sure) => (e) => {
+      if (confirm(sure)) act(e.target, "answer", { what, amount: q.amount, note: note.value }, "Thank you. We've been told.");
+    };
+    return part(
+      "Your quote",
+      h(
+        "div",
+        { class: "panel" },
+        h("p", { class: "amount" }, q.shown),
+        note,
+        h(
+          "div",
+          { class: "row" },
+          button("Approve", say("approved", "Approve this repair for " + q.shown + "?"), "primary"),
+          button("Decline", say("declined", "Decline this quote?")),
+        ),
+      ),
+    );
+  }
+  function payment(p) {
+    const paid =
+      p.refunded === "all" ? "Refunded" : "Paid on " + day(p.paid_at) + (p.refunded ? ", " + p.refunded + " refunded" : "");
+    return h(
+      "div",
+      { class: "panel" },
+      h(
+        "div",
+        { class: "row" },
+        h("div", null, h("div", null, p.label), h("div", { class: "amount" }, p.amount)),
+        p.state === "open" ? h("a", { class: "btn primary", href: p.url }, "Pay now") : h("span", { class: "tag good" }, paid),
+      ),
+      p.state === "open" &&
+        h("p", { class: "small muted" }, "You pay on a secure page run by Stripe. This website never sees your card details."),
+    );
+  }
+  function messages() {
+    return h(
+      "ol",
+      { class: "history" },
+      !v.history.length && h("li", null, "Nothing yet. We'll post updates here."),
+      v.history
+        .slice()
+        .reverse()
+        .map((x) =>
+          h(
+            "li",
+            { class: x.mine ? "customer" : "reply" },
+            h("div", { class: "small muted" }, day(x.ts) + ", " + (x.mine ? "you" : BOOT.shop)),
+            x.stage && h("b", null, BOOT.stages[x.stage]),
+            x.text && h("div", { class: "said" }, x.text),
+          ),
+        ),
+    );
+  }
+  function write() {
+    const text = h("textarea", { rows: 3, maxlength: 2000, placeholder: "Write us a message", "aria-label": "Your message" });
+    return h(
+      "div",
+      null,
+      text,
+      button("Send message", (e) => {
+        if (text.value.trim()) act(e.target, "message", { text: text.value }, "Sent");
+      }),
+    );
+  }
+  function photos() {
+    const url = (p, small) => "index.php?api=photo&f=" + p.id + (small ? "&thumb=1" : "");
+    const pick = h("input", {
+      type: "file",
+      accept: "image/jpeg,image/png,image/webp,image/heic,image/heif",
+      multiple: true,
+      hidden: true,
+      onchange: () => {
+        send([...pick.files]);
+        pick.value = "";
+      },
+    });
+    const drop = h("button", { type: "button", class: "dropzone", onclick: () => pick.click() }, "Add photos, up to 15 MB each");
+    async function send(files) {
+      drop.disabled = true;
+      let sent = 0,
+        last = "";
+      for (const f of files) {
+        drop.textContent = "Sending " + f.name + "…";
+        try {
+          if (f.size > 15 * 1048576) throw new Error(f.name + " is too big. The limit is 15 MB.");
+          const d = new FormData();
+          d.append("file", f);
+          take(await ask("upload", d));
+          sent++;
+        } catch (e) {
+          if (e.kind === "ended") return find(e.message);
+          last = e.message;
+          if (["full", "limit"].includes(e.kind)) break;
+        }
+      }
+      draw();
+      if (last) toast(last, true);
+      else if (sent) toast(sent === 1 ? "Photo sent" : sent + " photos sent");
+    }
+    return h(
+      "div",
+      null,
+      v.photos.length > 0 &&
+        h(
+          "div",
+          { class: "files" },
+          v.photos.map((p) =>
+            h(
+              "figure",
+              null,
+              h(
+                "a",
+                { href: url(p), target: "_blank", rel: "noopener", title: p.name },
+                p.thumb ? h("img", { src: url(p, true), alt: p.name, loading: "lazy" }) : h("span", null, p.name),
+              ),
+            ),
+          ),
+        ),
+      drop,
+      pick,
+    );
+  }
+
+  (async () => {
+    try {
+      const j = await ask("me");
+      const typed = (new URLSearchParams(location.search).get("r") || "").toUpperCase();
+      if (j.view && (!typed || typed === j.view.id)) {
+        take(j);
+        draw();
+      } else find();
+    } catch {
+      find();
+    }
+  })();
+})();

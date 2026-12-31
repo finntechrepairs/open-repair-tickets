@@ -1,0 +1,214 @@
+<?php
+/**
+ * Sending email: through the web host's own mail, or through an SMTP
+ * account. Messages are plain text.
+ */
+if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    http_response_code(404);
+    exit();
+}
+
+/** Send one email. Returns false, and keeps the reason for the Settings page, if it fails. */
+function send_mail(string $to, string $subject, string $text): bool {
+    $s = setting();
+    $error = '';
+    try {
+        $from = email($s['mail_from']) ?: email($s['shop_email']);
+        if (email($to) === '' || $from === '') {
+            throw new RuntimeException('An email address is missing.');
+        }
+        $subject = line($subject, 200);
+        $head = [
+            'Date: ' . date(DATE_RFC2822),
+            'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . substr(strrchr($from, '@'), 1) . '>',
+            'From: ' . mail_word($s['shop_name'], true) . ' <' . $from . '>',
+            'Reply-To: ' . (email($s['shop_email']) ?: $from),
+            'MIME-Version: 1.0',
+            'Content-Type: text/plain; charset=UTF-8',
+            'Content-Transfer-Encoding: base64',
+            'Auto-Submitted: auto-generated',
+        ];
+        $body = chunk_split(base64_encode(str_replace("\n", "\r\n", $text)), 76, "\r\n");
+        if ($s['mail_how'] === 'smtp') {
+            smtp_send(
+                $s,
+                $from,
+                $to,
+                implode("\r\n", array_merge($head, ['To: <' . $to . '>', 'Subject: ' . mail_word($subject)])) .
+                    "\r\n\r\n" .
+                    $body,
+            );
+        } else {
+            // The sender is passed on only when it is made of ordinary characters, as it reaches a command line.
+            $extra = preg_match('/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$/D', $from) ? '-f' . $from : '';
+            if (!function_exists('mail') || !@mail($to, mail_word($subject), $body, implode("\r\n", $head), $extra)) {
+                throw new RuntimeException('The web server did not accept the email. Try an SMTP account instead.');
+            }
+        }
+    } catch (Throwable $e) {
+        $error = $e->getMessage();
+        error_log(ORT_NAME . ' email: ' . $error);
+    }
+    try {
+        ort_files()->write('mail-status.json', ['ts' => time(), 'error' => $error]);
+    } catch (Throwable) {
+        /* only for show */
+    }
+    return $error === '';
+}
+/** Text for a header line. Anything beyond plain letters is encoded. */
+function mail_word(string $s, bool $name = false): string {
+    if (preg_match('/^[\x20-\x7E]*$/D', $s) && strlen($s) < 70) {
+        return $name ? '"' . addcslashes($s, '"\\') . '"' : $s;
+    }
+    $out = [];
+    for ($i = 0; $i < strlen($s); $i += strlen($c)) {
+        $c = mb_strcut($s, $i, 42, 'UTF-8');
+        if ($c === '') {
+            break;
+        }
+        $out[] = '=?UTF-8?B?' . base64_encode($c) . '?=';
+    }
+    return implode("\r\n ", $out);
+}
+
+/** Talk to an SMTP server. The connection must be encrypted with a valid
+ *  certificate before the password is sent. */
+function smtp_send(array $s, string $from, string $to, string $message): void {
+    $host = $s['mail_host'];
+    $port = (int) $s['mail_port'];
+    $local = in_array($host, ['localhost', '127.0.0.1'], true);
+    if ($host === '') {
+        throw new RuntimeException('Enter the SMTP server in Settings.');
+    }
+    $ssl = [
+        'ssl' =>
+            ['peer_name' => $host, 'verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true] +
+            (getenv('ORT_CA') ? ['cafile' => getenv('ORT_CA')] : []),
+    ];
+    $c = @stream_socket_client(
+        ($s['mail_secure'] === 'tls' ? 'tls' : 'tcp') . "://$host:$port",
+        $no,
+        $why,
+        10,
+        STREAM_CLIENT_CONNECT,
+        stream_context_create($ssl),
+    );
+    if (!$c) {
+        throw new RuntimeException("Could not connect to $host on port $port. Check the server name, port and security setting.");
+    }
+    stream_set_timeout($c, 15);
+    try {
+        $say = function (?string $cmd, array $want, string $what) use ($c): string {
+            if ($cmd !== null) {
+                fwrite($c, $cmd . "\r\n");
+            }
+            for ($all = ''; ; ) {
+                $l = fgets($c, 2048);
+                if ($l === false) {
+                    throw new RuntimeException("The email server stopped answering ($what).");
+                }
+                $all .= $l;
+                if (strlen($l) < 4 || $l[3] !== '-') {
+                    break;
+                }
+            }
+            if (!in_array((int) substr($l, 0, 3), $want, true)) {
+                throw new RuntimeException("The email server refused $what: " . line($l, 200));
+            }
+            return $all;
+        };
+        $me = 'EHLO ' . (preg_replace('/[^A-Za-z0-9.-]/', '', (string) parse_url($s['url'], PHP_URL_HOST)) ?: 'localhost');
+        $say(null, [220], 'the connection');
+        $can = $say($me, [250], 'the greeting');
+        if ($s['mail_secure'] === 'starttls') {
+            $say('STARTTLS', [220], 'encryption');
+            if (
+                !@stream_socket_enable_crypto($c, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)
+            ) {
+                throw new RuntimeException('The email server\'s security certificate could not be checked, so nothing was sent.');
+            }
+            $can = $say($me, [250], 'the greeting');
+        } elseif ($s['mail_secure'] === 'none' && !$local) {
+            throw new RuntimeException('An unencrypted connection is only allowed to a mail server on this same machine.');
+        }
+        if ($s['mail_user'] !== '') {
+            $wrong = 'the login (check the user name and password; some email providers need an app password)';
+            if (preg_match('/^250[ -]AUTH[ =].*\bPLAIN\b/mi', $can)) {
+                $say('AUTH PLAIN ' . base64_encode("\0{$s['mail_user']}\0{$s['mail_pass']}"), [235], $wrong);
+            } else {
+                $say('AUTH LOGIN', [334], $wrong);
+                $say(base64_encode($s['mail_user']), [334], $wrong);
+                $say(base64_encode($s['mail_pass']), [235], $wrong);
+            }
+        }
+        $say("MAIL FROM:<$from>", [250], 'the sender address');
+        $say("RCPT TO:<$to>", [250, 251], 'the recipient address');
+        $say('DATA', [354], 'the message');
+        $say(preg_replace('/^\./m', '..', rtrim($message)) . "\r\n.", [250], 'the message');
+        @fwrite($c, "QUIT\r\n");
+    } finally {
+        fclose($c);
+    }
+}
+
+/* ---- what the emails say ------------------------------------------------- */
+
+/** Tell a customer about their repair. $extra goes in the middle. */
+function mail_customer(array $t, string $subject, array $extra, bool $greet = true): bool {
+    if ($t['customer']['email'] === '') {
+        return false;
+    }
+    $lines = [
+        $greet && $t['customer']['name'] !== '' ? "Hello {$t['customer']['name']}," : 'Hello,',
+        '',
+        ...$extra,
+        '',
+        'See your repair, reply or send photos here:',
+        ort_url('?r=' . $t['id']),
+        '',
+        "You'll need your repair number ({$t['id']}) and this email address.",
+        '',
+        setting('shop_name'),
+    ];
+    return send_mail($t['customer']['email'], $subject, implode("\n", $lines));
+}
+function mail_stage(array $t, string $note): bool {
+    $l = [
+        'Your repair ' .
+        $t['id'] .
+        (Tickets::device($t) !== '' ? ' (' . Tickets::device($t) . ')' : '') .
+        ' is now: ' .
+        setting('labels')[$t['status']],
+    ];
+    if ($note !== '') {
+        array_push($l, '', $note);
+    }
+    if ($t['status'] === 'quote_sent' && $t['quote'] !== null) {
+        array_push($l, '', 'Your quote: ' . money($t['quote']), 'You can approve or decline it on the page below.');
+    }
+    return mail_customer($t, 'Your repair ' . $t['id'] . ': ' . setting('labels')[$t['status']], $l);
+}
+function mail_message(array $t, string $text): bool {
+    return mail_customer($t, 'Your repair ' . $t['id'] . ': new message', [$text]);
+}
+/** The number, after a ticket is made. When a stranger filled in the form,
+ *  nothing they typed is sent on, so the form cannot be used to send spam. */
+function mail_welcome(array $t, bool $fromForm): bool {
+    return mail_customer(
+        $t,
+        'Your repair number is ' . $t['id'],
+        [
+            $fromForm
+                ? 'Thank you, we have your repair request. Your repair number is ' . $t['id'] . '.'
+                : 'Your repair number is ' .
+                    $t['id'] .
+                    (Tickets::device($t) !== '' ? ' (' . Tickets::device($t) . ')' : '') .
+                    '.',
+        ],
+        !$fromForm,
+    );
+}
+function mail_shop(string $subject, string $text): bool {
+    return send_mail(setting('shop_email'), $subject, $text . "\n\nTicket board: " . ort_url('staff/'));
+}

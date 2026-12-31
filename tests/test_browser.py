@@ -1,0 +1,442 @@
+"""Drives a clean install in a real browser, at phone and desktop sizes. Set ORT_SHOTS to a folder to keep pictures."""
+
+from client import *
+import client, tempfile
+from playwright.sync_api import sync_playwright
+
+SHOTS = os.environ.get('ORT_SHOTS') or tempfile.mkdtemp()
+problems = []
+said = []
+
+
+def fits(p, name):
+    check(
+        name + ': nothing runs off the screen',
+        p.evaluate(
+            "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.drawer *, .wrap *:not(.trap):not(.trap *), .center *')].every(e => { const r = e.getBoundingClientRect(); return !r.width || (r.right <= innerWidth + 1 && r.left >= -1); })"
+        ),
+        p.evaluate(
+            "[...document.querySelectorAll('.drawer *, .wrap *, .center *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.outerHTML.slice(0, 90)).slice(0, 4)"
+        ),
+    )
+
+
+def shot(p, name):
+    p.wait_for_timeout(250)
+    p.screenshot(path=f'{SHOTS}/{name}.png')
+
+
+def watch(p):
+    p.on('pageerror', lambda e: problems.append(str(e)))
+    p.on(
+        'console',
+        lambda m: (
+            problems.append(m.text) if m.type == 'error' and 'status of 4' not in m.text and 'status of 5' not in m.text else None
+        ),
+    )
+    p.on('dialog', lambda d: (said.append(d.message), d.accept()))
+
+
+def fill(p, label, value, inside=''):
+    p.locator(f'{inside} label.field', has=p.locator('span', has_text=label)).first.locator('input,textarea').fill(value)
+
+
+def choose(p, label, value):
+    p.locator('label.field', has=p.locator('span', has_text=label)).first.locator('select').select_option(value)
+
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch()
+    phone = dict(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    desk = dict(viewport={'width': 1360, 'height': 860})
+    c = b.new_context(**phone, timezone_id='Europe/Paris')
+    p = c.new_page()
+    watch(p)
+    # --- setting up on a phone
+    p.goto(BASE + '/')
+    p.wait_for_selector('form')
+    check('front page leads to setup', p.url.endswith('/setup/'))
+    fits(p, 'setup')
+    shot(p, 'setup')
+    fill(p, 'Setup code', 'wrong')
+    fill(p, 'Shop name', 'Example Repairs')
+    fill(p, 'Shop email address', 'shop@example.com')
+    fill(p, 'Your login name', 'alex')
+    fill(p, 'Your password', 'correct horse')
+    fill(p, 'Data folder', DATA)
+    p.click('text=Set up >> nth=-1')
+    p.wait_for_selector('.error:has-text("not the setup code")')
+    check('wrong setup code explained', True)
+    fill(p, 'Setup code', 'open-sesame-123')
+    p.click('button:has-text("Set up")')
+    p.wait_for_selector('text=Log in >> nth=0', timeout=15000)
+    p.wait_for_url('**/staff/')
+    check('time zone picked up', read('settings')['timezone'] == 'Europe/Paris')
+    fits(p, 'log in')
+    fill(p, 'Login name', 'alex')
+    fill(p, 'Password', 'nope nope nope')
+    p.click('button:has-text("Log in")')
+    p.wait_for_selector('.error:has-text("not right")')
+    fill(p, 'Password', 'correct horse')
+    p.click('button:has-text("Log in")')
+    p.wait_for_selector('text=No tickets yet')
+    check('logged in, empty board explained', True)
+    fits(p, 'empty board')
+    api = Browser('/staff/')
+    api.jar = {x['name']: x['value'] for x in c.cookies()}
+    api.code = api.boot()['csrf']
+    api.ask(
+        'settings_save',
+        {
+            'mail_how': 'smtp',
+            'mail_host': 'localhost',
+            'mail_port': 8097,
+            'mail_user': 'user',
+            'mail_pass': 'pass',
+            'request_on': True,
+            'request_intro': 'We repair graphics cards, consoles and laptops. Most repairs take 5 to 10 working days.',
+            'fee_amount': '20',
+            'home_url': 'https://example.com',
+            'privacy_url': 'https://example.com/privacy',
+        },
+    )
+    p.reload()
+    p.wait_for_selector('text=No tickets yet')
+    # --- a ticket on a phone
+    p.click('text=New ticket')
+    p.wait_for_selector('.drawer')
+    fill(p, 'Customer name', 'Sam Taylor')
+    fill(p, 'Email', 'sam@example.com')
+    choose(p, 'Device', 'Graphics card')
+    fill(p, 'Make and model', 'RTX 3080 Founders Edition')
+    fill(p, "What's wrong", 'No picture. Fans spin up, then the PC restarts.')
+    fits(p, 'new ticket')
+    p.click('text=Create ticket')
+    p.wait_for_selector('legend:has-text("Messages and history")')
+    T = p.evaluate("location.hash.slice(1)")
+    check('made, and customer emailed', T.startswith('FIX-') and mails()[-1]['to'] == 'sam@example.com')
+    fits(p, 'ticket')
+    pp = '.add-part '
+    p.fill(pp + 'input >> nth=0', 'Memory chip')
+    p.fill(pp + 'input >> nth=1', '15.75')
+    p.fill(pp + 'input >> nth=2', '2')
+    p.click(pp + 'button')
+    p.wait_for_selector('.part')
+    check('part shows its total', '£31.50' in p.inner_text('.part'))
+    fill(p, 'Labour', '90')
+    fill(p, 'Price quoted', '150')
+    p.click('text=Save amounts')
+    p.wait_for_selector('text=Quoted £150')
+    check('totals', '£121.50' in p.inner_text('.total >> nth=0') and 'Left over £28.50' in p.inner_text('.total >> nth=1'))
+    check('panel keeps its place after a save', p.evaluate("document.querySelector('.panel-body').scrollTop") > 100)
+    p.locator('.box', has_text='Parts and cost').scroll_into_view_if_needed()
+    shot(p, 'phone-costs')
+    p.evaluate("document.querySelector('.panel-body').scrollTop = 0")
+    p.select_option('select[aria-label=Stage]', 'quote_sent')
+    p.wait_for_selector('.ask')
+    check('asks before telling the customer', 'price of £150' in p.inner_text('.ask'))
+    p.fill('.ask textarea', 'One memory chip has failed and needs replacing.')
+    fits(p, 'moving')
+    shot(p, 'phone-move')
+    p.click('text=Move and email them')
+    p.wait_for_selector('.toast:has-text("Moved")')
+    check('emailed with the price', '£150' in mails()[-1]['text'])
+    with p.expect_file_chooser() as fc:
+        p.click('.dropzone')
+    fc.value.set_files([{'name': 'board.jpg', 'mimeType': 'image/jpeg', 'buffer': jpeg()}])
+    p.wait_for_selector('.files img')
+    p.wait_for_timeout(300)
+    check('photo shows', p.evaluate("document.querySelector('.files img').naturalWidth") > 0)
+    fits(p, 'ticket with photo')
+    p.click('.x')
+    p.wait_for_selector('.drawer', state='detached')
+    fits(p, 'board')
+    shot(p, 'phone-board')
+    # --- the customer, on a phone
+    cc = b.new_context(**phone)
+    q = cc.new_page()
+    watch(q)
+    q.goto(BASE + '/?r=' + T)
+    q.wait_for_selector('form')
+    check('number filled in from the email link', q.input_value('input >> nth=0') == T)
+    fits(q, 'customer log in')
+    shot(q, 'customer-find')
+    q.fill('input[type=email]', 'wrong@example.com')
+    q.click('text=See my repair')
+    q.wait_for_selector(".error:has-text(\"didn't match\")")
+    q.fill('input[type=email]', 'Sam@example.com')
+    q.click('text=See my repair')
+    q.wait_for_selector('.steps')
+    fits(q, 'customer repair')
+    shot(q, 'customer-repair')
+    check('stage marked for screen readers', q.inner_text('[aria-current=step]') == 'Quote sent')
+    q.click('text=Approve')
+    q.wait_for_selector('text=You approved the quote of £150')
+    check('asks before approving', any('Approve this repair for £150' in s for s in said))
+    q.fill('textarea[aria-label="Your message"]', 'Thanks!\n<img src=x onerror=alert(1)>')
+    q.click('text=Send message')
+    q.wait_for_selector('.said:has-text("onerror")')
+    check('a customer\'s code is only text', q.locator('.said img').count() == 0)
+    with q.expect_file_chooser() as fc:
+        q.click('.dropzone')
+    fc.value.set_files(
+        [
+            {'name': 'a.jpg', 'mimeType': 'image/jpeg', 'buffer': jpeg()},
+            {'name': 'b.jpg', 'mimeType': 'image/jpeg', 'buffer': jpeg(800, 1100)},
+        ]
+    )
+    q.wait_for_selector('.files figure >> nth=1')
+    q.wait_for_selector('text=2 photos sent')
+    fits(q, 'customer photos')
+    q.reload()
+    q.wait_for_selector('.steps')
+    check('still open after a reload', True)
+    q.click('text=Close')
+    q.wait_for_selector('form')
+    q.reload()
+    q.wait_for_selector('form')
+    check('closed for good', q.locator('.steps').count() == 0)
+    q.goto(BASE + '/request/')
+    q.wait_for_selector('form')
+    fits(q, 'request form')
+    shot(q, 'request')
+    fill(q, 'Your name', 'Jo Patel')
+    fill(q, 'Email address', 'jo@example.com')
+    q.locator('select').first.select_option('Games console')
+    fill(q, 'Make and model', 'PlayStation 5')
+    fill(q, "What's wrong", 'HDMI port is loose and there is no picture.')
+    q.locator('select').nth(1).select_option('Post it back to me')
+    q.wait_for_timeout(3500)
+    q.click('text=Send my request')
+    q.wait_for_selector('text=Your repair number is')
+    fits(q, 'request sent')
+    q.click('text=See my repair')
+    q.wait_for_selector('.steps')
+    check('straight to the new repair', 'PlayStation 5' in q.inner_text('h1'))
+    cc.close()
+    # --- settings on a phone, every page of it
+    p.click('text=Settings')
+    p.wait_for_selector('.tabs')
+    for tab in ['Shop', 'Customers', 'Email', 'Payments', 'Logins']:
+        p.click(f'.tabs >> text={tab}')
+        p.wait_for_timeout(120)
+        fits(p, 'settings, ' + tab)
+    p.click('.tabs >> text=Email')
+    p.click('text=Send a test email')
+    p.wait_for_selector('.toast:has-text("Sent to shop@example.com")')
+    check('email test says where it went', True)
+    p.click('.tabs >> text=Logins')
+    p.click('text=Set it up')
+    p.wait_for_selector('.key')
+    key = p.inner_text('.key').replace(' ', '')
+    p.fill('input[autocomplete=one-time-code]', totp(key))
+    p.click('button:has-text("Turn on")')
+    p.wait_for_selector('text=Logging in needs a code')
+    check('two-step login turned on', True)
+    p.click('.x')
+    p.wait_for_selector('.drawer', state='detached')
+    p.click('text=Settings')
+    p.click('.tabs >> text=Logins')
+    p.click('.drawer >> text=Log out')
+    p.wait_for_selector('.center form')
+    fill(p, 'Login name', 'alex')
+    fill(p, 'Password', 'correct horse')
+    p.click('button:has-text("Log in")')
+    p.wait_for_selector('label:has-text("6-digit code")')
+    p.locator('input[autocomplete=one-time-code]').fill(totp(key, int(time.time() // 30) + 1))
+    p.click('button:has-text("Log in")')
+    p.wait_for_selector('.board')
+    check('logged in with the code', True)
+    api.jar = {x['name']: x['value'] for x in c.cookies()}
+    api.code = api.boot()['csrf']
+    api.ask('totp_off', {'now': 'correct horse'})
+    # --- Stripe, on a phone
+    p.reload()
+    p.wait_for_selector('.card')
+    p.click(f'.card[data-id="{T}"]')
+    p.wait_for_selector('legend:has-text("Shop only")')
+    p.wait_for_timeout(300)
+    check('no payments box until Stripe is set up', p.locator('legend:has-text("Card payments")').count() == 0)
+    p.click('.x')
+    p.click('text=Settings')
+    p.click('.tabs >> text=Payments')
+    shot(p, 'phone-stripe')
+    k = p.locator('form input[type=password]').first
+    k.fill(fake_key('sk', 'live', 'goodgoodgoodgood'))
+    p.locator('form button').first.click()
+    p.wait_for_selector('.error:has-text("live key")')
+    check('wrong key explained and cleared', k.input_value() == '')
+    k.fill(fake_key('rk', 'test', 'goodgoodgoodgood'))
+    p.locator('form button').first.click()
+    p.wait_for_selector('text=Saved, ending good')
+    check('key nowhere in the page', 'goodgood' not in p.content())
+    p.click('.x')
+    p.click(f'.card[data-id="{T}"]')
+    p.wait_for_selector('legend:has-text("Card payments")')
+    pay = p.locator('.box', has=p.locator('legend:has-text("Card payments")'))
+    pay.scroll_into_view_if_needed()
+    p.click('text=Ask for the diagnostic fee (£20)')
+    p.wait_for_selector('.payment')
+    check('says it is a test first', any('yourself a test' in s for s in said))
+    inv = list(read('payments/' + T)['items'].values())[0]['invoice']
+    pay_in_stripe(inv)
+    p.click('text=Check with Stripe')
+    p.wait_for_selector('.payment .tag.good')
+    check('turns to paid', p.inner_text('.payment .tag') == 'Paid')
+    p.click('text=Make the bill')
+    p.wait_for_selector('.bill-line')
+    vals = [x.input_value() for x in p.locator('.bill-line input').all()]
+    check('bill starts from the ticket', vals == ['Labour', '90', 'Memory chip x2', '31.50'], vals)
+    check('warns it differs from the quote', '£28.50 less' in pay.inner_text())
+    p.click('text=Add a line')
+    p.locator('.bill-line input').nth(4).fill('Testing')
+    p.locator('.bill-line input').nth(5).fill('28,50')
+    check('then matches', 'less' not in pay.locator('.warn-text').inner_text())
+    p.click('text=Take off the £20 already paid')
+    pay.scroll_into_view_if_needed()
+    fits(p, 'bill')
+    shot(p, 'phone-bill')
+    p.click('text=Send this bill')
+    p.wait_for_selector('.payment ul')
+    check('bill sent for the right amount', any('bill for £130' in s for s in said), said[-3:])
+    fits(p, 'payments')
+    c.close()
+    # --- a desktop, with a fuller board
+    for n, (nm, ty, mo, st, pr, due, q_) in enumerate(
+        [
+            ('Priya Shah', 'Laptop', 'ThinkPad X1 Carbon', 'diagnosing', 'normal', 6, None),
+            ('Chris Evans', 'Phone', 'Pixel 8a', 'in_progress', 'high', 1, '60'),
+            ('Dana Fox', 'Games console', 'Xbox Series X', 'awaiting_parts', 'normal', -2, '85'),
+            ('Lee Wong', 'Graphics card', 'RX 6800 XT', 'ready', 'normal', 3, '115'),
+            ('Morgan Hill', 'Tablet', 'Galaxy Tab S9', 'received', 'low', None, None),
+            ('Robin Clarke', 'Graphics card', 'RTX 4070 Ti', 'diagnosing', 'urgent', 0, None),
+        ]
+    ):
+        t = api.ask(
+            'create',
+            {
+                'name': nm,
+                'email': f'c{n}@example.com',
+                'type': ty,
+                'model': mo,
+                'priority': pr,
+                'fault': 'x',
+                'quote': q_ or '',
+                'due': time.strftime('%Y-%m-%d', time.localtime(time.time() + due * 86400)) if due is not None else '',
+            },
+        )[1]['ticket']['id']
+        api.ask('move', {'id': t, 'stage': st})
+    c = b.new_context(**desk, permissions=['clipboard-read', 'clipboard-write'])
+    c.add_cookies([{'name': k, 'value': v, 'url': BASE + '/staff/'} for k, v in api.jar.items()])
+    p = c.new_page()
+    watch(p)
+    p.goto(BASE + '/staff/')
+    p.wait_for_selector('.card')
+    check('seven columns fit or scroll', p.locator('.col').count() == 6)
+    shot(p, 'board')
+    a = p.locator('.card', has_text='Morgan Hill').bounding_box()
+    z = p.locator('.col[data-stage=diagnosing]').bounding_box()
+    p.mouse.move(a['x'] + 20, a['y'] + 20)
+    p.mouse.down()
+    p.mouse.move(a['x'] + 80, a['y'] + 40, steps=4)
+    p.mouse.move(z['x'] + 80, z['y'] + 200, steps=8)
+    check('column lights up', p.locator('.col.drop').get_attribute('data-stage') == 'diagnosing')
+    p.mouse.up()
+    p.wait_for_selector('.ask')
+    p.click('text=Move only')
+    p.wait_for_selector('.toast:has-text("Moved to Diagnosing")')
+    p.click('.x')
+    check('dragged to a new stage', p.locator('.col[data-stage=diagnosing] .card', has_text='Morgan Hill').count() == 1)
+    p.fill('input[type=search]', 'pixel')
+    check('search', p.locator('.card').count() == 1)
+    p.fill('input[type=search]', '')
+    p.click('#late')
+    check('late ones only', p.locator('.card').count() == 1)
+    p.click('#late')
+    p.click('text=List')
+    p.wait_for_selector('table')
+    check('list view, late first', 'Dana Fox' in p.inner_text('tbody tr >> nth=0'))
+    shot(p, 'list')
+    p.keyboard.press('Tab')
+    p.click('text=Board')
+    p.click(f'.card[data-id="{T}"]')
+    p.wait_for_selector('legend:has-text("Card payments")')
+    fits(p, 'ticket on a desktop')
+    shot(p, 'ticket')
+    p.click('text=Copy link')
+    p.wait_for_selector('.toast:has-text("Link copied")')
+    check('link copied', f'/pay/?r={T}.' in p.evaluate('navigator.clipboard.readText()'))
+    p.keyboard.press('Escape')
+    check('Escape closes', p.locator('.drawer').count() == 0)
+    p.locator('.card', has_text='Lee Wong').focus()
+    p.keyboard.press('Enter')
+    p.wait_for_selector('.drawer')
+    p.click('.drawer button:text-is("Archive")')
+    p.wait_for_selector('text=Delete for good')
+    p.click('.x')
+    p.click('#arc')
+    p.wait_for_selector('td:has-text("Lee Wong")')
+    check('archived tickets can be found again', True)
+    p.click('td:has-text("Lee Wong")')
+    p.click('text=Delete for good')
+    p.wait_for_selector('.toast:has-text("Deleted")')
+    check('and deleted after asking', any('cannot be undone' in s for s in said))
+    p.click('#arc')
+    p.click('text=Settings')
+    p.wait_for_selector('.tabs')
+    fits(p, 'settings on a desktop')
+    shot(p, 'settings')
+    p.select_option('label.field:has-text("Theme") select', 'light')
+    p.locator('.box', has_text='Theme').locator('text=Save').click()
+    p.wait_for_selector('.toast:has-text("Saved")')
+    p.reload()
+    p.wait_for_selector('.card')
+    shot(p, 'board-light')
+    p.click(f'.card[data-id="{T}"]')
+    p.wait_for_selector('legend:has-text("Card payments")')
+    shot(p, 'ticket-light')
+    q = b.new_context(**desk).new_page()
+    watch(q)
+    q.goto(BASE + '/?r=' + T)
+    q.fill('input[type=email]', 'sam@example.com')
+    q.click('text=See my repair')
+    q.wait_for_selector('.steps')
+    fits(q, 'customer on a desktop')
+    shot(q, 'customer-light')
+    # --- contrast of every piece of text on the busiest screens, both themes
+    js = """() => { const L = c => { const [r,g,b] = c.map(v => (v/=255) <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4); return .2126*r+.7152*g+.0722*b; }, cv = document.createElement('canvas').getContext('2d', {willReadFrequently: true}), P = s => { cv.clearRect(0,0,1,1); cv.fillStyle = s; cv.fillRect(0,0,1,1); return [...cv.getImageData(0,0,1,1).data]; }, out = [];
+      for (const e of document.querySelectorAll('body *')) { if (!e.offsetParent || ![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue; let b = e, bg; do { bg = P(getComputedStyle(b).backgroundColor); b = b.parentElement; } while (bg[3] < 250 && b); const a = L(P(getComputedStyle(e).color)), z = L(bg), r = (Math.max(a,z)+.05)/(Math.min(a,z)+.05); if (r < 4.5 && !e.closest(':disabled')) out.push(e.textContent.slice(0,30)+' '+r.toFixed(2)); } return out; }"""
+    for theme in ['light', 'dark']:
+        api.ask('settings_save', {'theme': theme})
+        p.goto(BASE + '/staff/')
+        p.wait_for_selector('.card')
+        bad = p.evaluate(js)
+        p.click(f'.card[data-id="{T}"]')
+        p.wait_for_selector('legend:has-text("Card payments")')
+        bad += p.evaluate(js)
+        p.click('.x')
+        p.click('text=Settings')
+        p.click('.tabs >> text=Payments')
+        bad += p.evaluate(js)
+        q.reload()
+        q.wait_for_selector('.steps')
+        bad += q.evaluate(js)
+        check(f'all text is easy to read, {theme}', not bad, bad)
+    # --- a very full board
+    one = read('tickets/' + T)
+    for n in range(2000):
+        i = 'BIG-' + ''.join('ABCDEFGHJKMNPQRSTUVWXYZ23456789'[(n // 31**e) % 31] for e in range(6))
+        stage = ['received', 'diagnosing', 'awaiting_parts', 'in_progress', 'ready', 'completed'][n % 6]
+        json.dump({**one, 'id': i, 'status': stage}, open(f'{DATA}/tickets/{i}.json', 'w'))
+    start = time.time()
+    p.goto(BASE + '/staff/')
+    p.wait_for_selector('.card[data-id^=BIG]')
+    p.wait_for_function('document.querySelectorAll(".card").length > 1600')
+    took = time.time() - start
+    check(f'2,000 tickets on the board in {took:.1f}s', took < 6)
+    b.close()
+check('no errors in any page', not problems, problems)
+log = open(DIR + '/php.log').read() if os.path.exists(DIR + '/php.log') else ''
+check('no PHP errors', 'PHP ' not in log, log[-600:])
+print('\nfailed:', client.failed)
+raise SystemExit(client.failed > 0)

@@ -1,0 +1,781 @@
+/* The ticket board: columns, list, and one ticket at a time in a side panel.
+   Payments are in payments.js and Settings in settings.js. */
+"use strict";
+const Staff = (function () {
+  let tickets = [],
+    open = null,
+    view = "board";
+  const show = { q: "", finished: false, late: false, archived: false, priority: "" };
+  const main = h("main", { class: "stage-area" }),
+    panel = h("div");
+  const finished = (s) => BOOT.finished.includes(s);
+  ask.code = BOOT.csrf;
+
+  /* ---- loading ---- */
+  async function load() {
+    try {
+      tickets = (await ask("list")).tickets;
+      draw();
+    } catch (e) {
+      if (e.kind === "login") return location.reload();
+      if (!tickets.length) empty(main).append(h("p", { class: "blank" }, e.message, " ", button("Try again", load)));
+      else oops(e);
+    }
+  }
+  /** Do something to the open ticket, then show the result everywhere. */
+  async function act(btn, action, body, said) {
+    return busy(btn, async () => {
+      const j = await ask(action, { id: open.id, ...body });
+      if (j.ticket) {
+        open = j.ticket;
+        drawTicket(true);
+      }
+      if (said) toast(typeof said === "function" ? said(j) : said);
+      load();
+      return j;
+    });
+  }
+
+  /* ---- the board and the list ---- */
+  function visible() {
+    const q = show.q.toLowerCase();
+    return tickets.filter(
+      (t) =>
+        t.archived === show.archived &&
+        (show.finished || show.archived || q || !finished(t.stage)) &&
+        (!show.late || t.late) &&
+        (!show.priority || t.priority === show.priority) &&
+        (!q || (t.id + " " + t.name + " " + t.device + " " + t.fault).toLowerCase().includes(q)),
+    );
+  }
+  const dayMonth = (d) => new Date(d + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  function tags(t) {
+    return [
+      t.waiting && h("span", { class: "tag hot" }, "New from customer"),
+      t.decision && h("span", { class: "tag " + (t.decision === "approved" ? "good" : "bad") }, "Quote " + t.decision),
+      t.due &&
+        !finished(t.stage) &&
+        h("span", { class: "tag " + (t.late ? "bad" : "warn") }, (t.late ? "Late: " : "Due ") + dayMonth(t.due)),
+      ...t.pay.map(([text, paid]) => h("span", { class: "tag " + (paid ? "good" : "warn") }, text)),
+      t.parts > 0 && h("span", { class: "tag" }, t.parts + (t.parts === 1 ? " part" : " parts")),
+      t.files > 0 && h("span", { class: "tag" }, t.files + (t.files === 1 ? " file" : " files")),
+    ];
+  }
+  function draw() {
+    const list = visible(),
+      late = tickets.filter((t) => t.late && !t.archived).length;
+    $("#count").textContent = tickets.filter((t) => !t.archived && !finished(t.stage)).length + " open";
+    $("#late").textContent = "Late " + late;
+    $("#late").hidden = !late && !show.late;
+    const at = main.firstChild && [main.firstChild.scrollLeft, main.firstChild.scrollTop];
+    empty(main).append(
+      !tickets.length
+        ? h("p", { class: "blank" }, "No tickets yet. Press New ticket to add your first repair.")
+        : view === "list" || show.archived
+          ? table(list)
+          : board(list),
+    );
+    if (at) main.firstChild.scrollTo(at[0], at[1]);
+  }
+  function board(list) {
+    const cols = Object.entries(BOOT.stages).filter(
+      ([k]) => show.finished || !finished(k) || (show.q && list.some((t) => t.stage === k)),
+    );
+    return h(
+      "div",
+      { class: "board" },
+      cols.map(([k, label]) => {
+        const mine = list.filter((t) => t.stage === k);
+        return h(
+          "section",
+          { class: "col", "data-stage": k },
+          h("h2", null, label, h("span", null, mine.length)),
+          h("div", { class: "cards" }, mine.map(card), !mine.length && h("p", { class: "blank" }, "Nothing here")),
+        );
+      }),
+    );
+  }
+  function card(t) {
+    return h(
+      "article",
+      {
+        class: "card " + t.priority,
+        tabindex: 0,
+        "data-id": t.id,
+        onclick: () => {
+          if (!dragged) openTicket(t.id);
+        },
+        onkeydown: (e) => {
+          if (e.key === "Enter") openTicket(t.id);
+        },
+        onpointerdown: grab,
+      },
+      h(
+        "div",
+        { class: "row small muted" },
+        h("span", null, t.id),
+        ["high", "urgent"].includes(t.priority) && h("span", { class: "prio" }, BOOT.priorities[t.priority]),
+      ),
+      h("b", null, t.device || "No device yet"),
+      t.name && h("div", { class: "small muted" }, t.name),
+      h("div", { class: "tags" }, tags(t)),
+    );
+  }
+  function table(list) {
+    list = list.slice().sort((a, b) => b.late - a.late || (a.due || "9").localeCompare(b.due || "9") || b.created - a.created);
+    return h(
+      "div",
+      { class: "listing" },
+      list.length
+        ? h(
+            "table",
+            null,
+            h(
+              "thead",
+              null,
+              h(
+                "tr",
+                null,
+                ["Repair", "Device", "Customer", "Stage", ""].map((x) => h("th", null, x)),
+              ),
+            ),
+            h(
+              "tbody",
+              null,
+              list.map((t) =>
+                h(
+                  "tr",
+                  {
+                    tabindex: 0,
+                    "data-id": t.id,
+                    onclick: () => openTicket(t.id),
+                    onkeydown: (e) => {
+                      if (e.key === "Enter") openTicket(t.id);
+                    },
+                  },
+                  h("td", null, t.id),
+                  h("td", null, t.device || "No device yet"),
+                  h("td", null, t.name),
+                  h("td", null, BOOT.stages[t.stage]),
+                  h("td", null, h("div", { class: "tags" }, tags(t))),
+                ),
+              ),
+            ),
+          )
+        : h("p", { class: "blank" }, "Nothing matches."),
+    );
+  }
+
+  /* Dragging cards with a mouse. On a touch screen a drag scrolls the board, so stages are changed in the ticket. */
+  let drag = null,
+    dragged = false;
+  function grab(e) {
+    dragged = false;
+    if (e.pointerType === "mouse" && e.button === 0) {
+      drag = { id: e.currentTarget.dataset.id, card: e.currentTarget, x: e.clientX, y: e.clientY };
+    }
+  }
+  addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.ghost) {
+      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 8) return;
+      const r = drag.card.getBoundingClientRect();
+      dragged = true;
+      drag.ghost = drag.card.cloneNode(true);
+      drag.ghost.classList.add("ghost");
+      drag.ghost.style.width = r.width + "px";
+      drag.dx = e.clientX - r.left;
+      drag.dy = e.clientY - r.top;
+      document.body.append(drag.ghost);
+      drag.card.classList.add("held");
+    }
+    e.preventDefault();
+    drag.ghost.style.transform = `translate(${e.clientX - drag.dx}px,${e.clientY - drag.dy}px)`;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".col") || null;
+    if (over !== drag.over) {
+      drag.over?.classList.remove("drop");
+      over?.classList.add("drop");
+      drag.over = over;
+    }
+  });
+  function letGo(e) {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    d.ghost?.remove();
+    d.card.classList.remove("held");
+    d.over?.classList.remove("drop");
+    setTimeout(() => {
+      dragged = false;
+    }, 0);
+    const to = d.over?.dataset.stage,
+      t = tickets.find((x) => x.id === d.id);
+    if (e.type === "pointerup" && d.ghost && t && to && to !== t.stage) openTicket(d.id).then(() => askMove(to));
+  }
+  addEventListener("pointerup", letGo);
+  addEventListener("pointercancel", letGo);
+
+  /* ---- the side panel ---- */
+  function sidePanel(small, title, ...kids) {
+    const x = h("button", { type: "button", class: "x", "aria-label": "Close", onclick: close }, "×");
+    const body = h("div", { class: "panel-body" }, ...kids);
+    empty(panel).append(
+      h("div", { class: "scrim", onclick: close }),
+      h(
+        "aside",
+        { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": title },
+        h("header", null, h("div", null, h("div", { class: "small muted" }, small), h("h2", null, title)), x),
+        body,
+      ),
+    );
+    return body;
+  }
+  function close() {
+    open = null;
+    empty(panel);
+    if (location.hash) history.replaceState(null, "", location.pathname);
+  }
+  const box = (title, ...kids) => h("fieldset", { class: "box" }, h("legend", null, title), ...kids);
+
+  /** The customer's news has been read. */
+  async function seen() {
+    const s = tickets.find((t) => t.id === open.id);
+    if (s?.waiting) {
+      try {
+        await ask("seen", { id: s.id });
+        s.waiting = false;
+        draw();
+      } catch {
+        /* it stays marked */
+      }
+    }
+  }
+  /** Keep the open ticket in the page address, so a reload comes back to it. */
+  const remember = () => history.replaceState(null, "", "#" + open.id);
+
+  async function openTicket(id) {
+    try {
+      open = (await ask("get", undefined, { query: "&id=" + encodeURIComponent(id) })).ticket;
+      drawTicket();
+      remember();
+      seen();
+    } catch (e) {
+      if (e.kind === "login") return location.reload();
+      oops(e);
+    }
+  }
+  function drawTicket(keepPlace) {
+    const t = open,
+      at = keepPlace ? $(".panel-body", panel)?.scrollTop : 0;
+    const body = sidePanel(
+      t.id + (t.source === "form" ? ", sent in by the customer" : ", added by staff"),
+      (t.device.type + " " + t.device.model).trim() || "New repair",
+      stageBox(t),
+      detailsBox(t),
+      moneyBox(t),
+      h("div", { id: "pay-box" }),
+      filesBox(t),
+      updatesBox(t),
+      adminBox(t),
+    );
+    Payments.draw(t, $("#pay-box", body));
+    body.scrollTop = at || 0;
+  }
+
+  function stageBox(t) {
+    const stage = h(
+      "select",
+      {
+        "aria-label": "Stage",
+        onchange: () => {
+          const to = stage.value;
+          stage.value = t.status;
+          askMove(to);
+        },
+      },
+      Object.entries(BOOT.stages).map(([k, v]) => h("option", { value: k, selected: k === t.status }, v)),
+    );
+    const prio = h(
+      "select",
+      { "aria-label": "Priority", onchange: () => act(prio, "save", { priority: prio.value }, "Saved") },
+      Object.entries(BOOT.priorities).map(([k, v]) => h("option", { value: k, selected: k === t.priority }, v + " priority")),
+    );
+    stage.value = t.status;
+    prio.value = t.priority;
+    return h(
+      "div",
+      null,
+      h("div", { class: "row pair" }, stage, prio),
+      h("div", { id: "move" }),
+      t.decision &&
+        h(
+          "p",
+          { class: "banner " + (t.decision.what === "approved" ? "good" : "bad") },
+          "The customer " + t.decision.what + " the quote of " + money(t.decision.amount) + " on " + day(t.decision.ts) + ".",
+        ),
+    );
+  }
+  /** Changing stage asks whether to tell the customer. */
+  function askMove(to) {
+    const t = open,
+      slot = t && $("#move", panel);
+    if (!slot || to === t.status) return;
+    const note = h("textarea", {
+      rows: 3,
+      "aria-label": "Note for the customer",
+      placeholder: "Add a note (optional). The customer can see it.",
+    });
+    const go = (email) => async (e) => {
+      const j = await act(e.target, "move", { stage: to, note: note.value, email });
+      if (j) {
+        const last = j.ticket.history.at(-1);
+        toast(
+          email && last.emailed === false
+            ? "Moved, but the email did not send. Check your email settings."
+            : "Moved to " + BOOT.stages[to],
+          email && last.emailed === false,
+        );
+      }
+    };
+    empty(slot).append(
+      h(
+        "div",
+        { class: "ask" },
+        h("b", null, "Move to " + BOOT.stages[to] + "?"),
+        to === "quote_sent" &&
+          h(
+            "p",
+            { class: "small muted" },
+            t.quote == null
+              ? "Fill in the quoted price first, under Parts and cost."
+              : "The customer will see the price of " + money(t.quote) + " and can approve or decline it.",
+          ),
+        note,
+        h(
+          "div",
+          { class: "row" },
+          t.customer.email && button("Move and email them", go(true), "primary"),
+          button(t.customer.email ? "Move only" : "Move", go(false), t.customer.email ? "" : "primary"),
+          button("Cancel", () => empty(slot)),
+        ),
+      ),
+    );
+    slot.scrollIntoView({ block: "nearest" });
+    note.focus();
+  }
+
+  function detailFields(t) {
+    const pick = (list, now) => [["", "Choose…"], ...[...new Set([...list, now])].filter(Boolean).map((x) => [x, x])];
+    const f = {
+      name: field("Customer name", t.customer.name, { maxlength: 120 }),
+      email: field("Email", t.customer.email, { type: "email" }),
+      phone: field("Phone", t.customer.phone, { type: "tel", maxlength: 40 }),
+      type: field("Device", t.device.type, { choices: pick(BOOT.devices, t.device.type) }),
+      model: field("Make and model", t.device.model, { maxlength: 160 }),
+      serial: field("Serial number", t.device.serial, { maxlength: 80 }),
+      due: field("Due", t.due, { type: "date" }),
+      fault: field("What's wrong", t.fault, { area: true, rows: 4 }),
+      return: field("How it goes back", t.return, { choices: pick(BOOT.returns, t.return) }),
+      value: field("Worth about", plain(t.value), { inputmode: "decimal", placeholder: BOOT.symbol.trim() }),
+    };
+    f.read = () =>
+      Object.fromEntries(
+        Object.entries(f)
+          .filter(([, x]) => x.box)
+          .map(([k, x]) => [k, x.box.value]),
+      );
+    f.layout = [
+      f.name,
+      h("div", { class: "pair" }, f.email, f.phone),
+      h("div", { class: "pair" }, f.type, f.model),
+      h("div", { class: "pair" }, f.serial, f.due),
+      f.fault,
+      h("div", { class: "pair" }, f.return, f.value),
+    ];
+    return f;
+  }
+  function detailsBox(t) {
+    const f = detailFields(t);
+    return box(
+      "Customer and device",
+      ...f.layout,
+      button("Save details", (e) => act(e.target, "save", f.read(), "Saved"), "primary"),
+    );
+  }
+  function newTicket() {
+    open = null;
+    const f = detailFields({ customer: {}, device: {}, value: null });
+    const tell = h("input", { type: "checkbox", checked: true });
+    const go = button(
+      "Create ticket",
+      () =>
+        busy(go, async () => {
+          const j = await ask("create", { ...f.read(), welcome: tell.checked });
+          toast(
+            j.emailed === false ? "Created, but the email did not send. Check your email settings." : "Created " + j.ticket.id,
+            j.emailed === false,
+          );
+          open = j.ticket;
+          drawTicket();
+          remember();
+          load();
+        }),
+      "primary",
+    );
+    sidePanel(
+      "Repair tickets",
+      "New ticket",
+      box("Customer and device", ...f.layout, h("label", { class: "tick" }, tell, "Email the customer their repair number"), go),
+    );
+    f.name.box.focus();
+  }
+
+  function moneyBox(t) {
+    const parts = t.parts.map((p) => {
+      const state = h(
+        "select",
+        { "aria-label": "State of " + p.name, onchange: () => act(state, "part", { part: p.id, state: state.value }) },
+        Object.entries(BOOT.partStates).map(([k, v]) => h("option", { value: k, selected: k === p.state }, v)),
+      );
+      state.value = p.state;
+      return h(
+        "div",
+        { class: "part" },
+        h("b", null, p.name + (p.qty > 1 ? " x" + p.qty : "")),
+        h("span", null, money(p.cost * p.qty)),
+        state,
+        button("Remove", (e) => act(e.target, "part", { part: p.id, remove: true }), "small"),
+      );
+    });
+    const name = h("input", { placeholder: "Part name", "aria-label": "Part name", required: true, maxlength: 160 }),
+      cost = h("input", { placeholder: "Cost each", "aria-label": "Cost each", inputmode: "decimal" }),
+      qty = h("input", { type: "number", min: 1, max: 999, value: 1, "aria-label": "How many" });
+    const add = h("button", { class: "btn small" }, "Add");
+    const form = h(
+      "form",
+      {
+        class: "add-part",
+        onsubmit: (e) => {
+          e.preventDefault();
+          act(add, "part", { name: name.value, cost: cost.value, qty: qty.value });
+        },
+      },
+      name,
+      cost,
+      qty,
+      add,
+    );
+    const labour = field("Labour", plain(t.labour), { inputmode: "decimal" }),
+      post = field("Return postage", plain(t.postage), { inputmode: "decimal" }),
+      quote = field("Price quoted to the customer", plain(t.quote), { inputmode: "decimal" });
+    const total = t.parts.reduce((s, p) => s + p.cost * p.qty, 0) + (t.labour || 0) + (t.postage || 0);
+    return box(
+      "Parts and cost",
+      ...parts,
+      form,
+      h("div", { class: "pair" }, labour, post),
+      quote,
+      button("Save amounts", (e) =>
+        act(e.target, "save", { labour: labour.box.value, postage: post.box.value, quote: quote.box.value }, "Saved"),
+      ),
+      h("p", { class: "row total" }, h("span", null, "Total of the above"), h("b", null, money(total))),
+      t.quote != null &&
+        h(
+          "p",
+          { class: "row total" },
+          h("span", null, "Quoted " + money(t.quote)),
+          h(
+            "b",
+            { class: t.quote < total ? "bad-text" : "" },
+            (t.quote < total ? "Short by " : "Left over ") + money(Math.abs(t.quote - total)),
+          ),
+        ),
+    );
+  }
+
+  function filesBox(t) {
+    const url = (f, thumb) => "index.php?api=file&id=" + t.id + "&f=" + f.id + (thumb ? "&thumb=1" : "");
+    const pick = h("input", {
+      type: "file",
+      multiple: true,
+      hidden: true,
+      onchange: () => {
+        send([...pick.files]);
+        pick.value = "";
+      },
+    });
+    const drop = h(
+      "button",
+      {
+        type: "button",
+        class: "dropzone",
+        onclick: () => pick.click(),
+        ondragover: (e) => {
+          e.preventDefault();
+          drop.classList.add("drop");
+        },
+        ondragleave: () => drop.classList.remove("drop"),
+        ondrop: (e) => {
+          e.preventDefault();
+          drop.classList.remove("drop");
+          send([...e.dataTransfer.files]);
+        },
+      },
+      "Add photos or files, up to " + BOOT.maxMb + " MB each",
+    );
+    async function send(files) {
+      drop.disabled = true;
+      for (const f of files) {
+        drop.textContent = "Sending " + f.name + "…";
+        try {
+          if (f.size > BOOT.maxMb * 1048576) throw new Error(f.name + " is too big. The limit is " + BOOT.maxMb + " MB.");
+          const d = new FormData();
+          d.append("id", t.id);
+          d.append("file", f);
+          const j = await ask("upload", d);
+          if (open?.id === t.id) open = j.ticket;
+        } catch (e) {
+          oops(e);
+        }
+      }
+      if (open?.id === t.id) drawTicket(true);
+      load();
+    }
+    return box(
+      "Photos and files",
+      t.files.length > 0 &&
+        h(
+          "div",
+          { class: "files" },
+          t.files.map((f) =>
+            h(
+              "figure",
+              null,
+              h(
+                "a",
+                { href: url(f), target: "_blank", rel: "noopener", title: f.name },
+                f.thumb ? h("img", { src: url(f, true), alt: f.name, loading: "lazy" }) : h("span", null, f.name),
+              ),
+              h(
+                "figcaption",
+                null,
+                f.from === "customer" ? "Customer" : "Staff",
+                button(
+                  "Delete",
+                  (e) => {
+                    if (confirm("Delete " + f.name + "? This cannot be undone."))
+                      act(e.target, "unfile", { file: f.id }, "Deleted");
+                  },
+                  "small",
+                ),
+              ),
+            ),
+          ),
+        ),
+      drop,
+      pick,
+    );
+  }
+
+  function updatesBox(t) {
+    const text = h("textarea", {
+      rows: 3,
+      placeholder: "Write to the customer, or a note for yourself",
+      "aria-label": "Message or note",
+    });
+    const send = (reply) => (e) =>
+      act(
+        e.target,
+        "note",
+        { text: text.value, reply },
+        reply
+          ? (j) => (j.ticket.history.at(-1).emailed ? "Sent" : "Saved, but the email did not send. Check your email settings.")
+          : "Note saved",
+      );
+    const label = (x) =>
+      ({ stage: BOOT.stages[x.stage], reply: "To the customer", customer: "From the customer", note: "Private note" })[x.kind] ||
+      "";
+    return box(
+      "Messages and history",
+      text,
+      h(
+        "div",
+        { class: "row" },
+        t.customer.email && button("Send to customer", send(true), "primary"),
+        button("Save private note", send(false)),
+      ),
+      h(
+        "ol",
+        { class: "history" },
+        t.history
+          .slice()
+          .reverse()
+          .map((x) =>
+            h(
+              "li",
+              { class: x.kind },
+              h("div", { class: "small muted" }, [when(x.ts), label(x), x.by !== "customer" && x.by].filter(Boolean).join(", ")),
+              x.text && h("div", { class: "said" }, x.text),
+              x.emailed != null &&
+                h(
+                  "div",
+                  { class: "small " + (x.emailed ? "muted" : "bad-text") },
+                  x.emailed ? "Emailed" : "The email did not send",
+                ),
+            ),
+          ),
+      ),
+    );
+  }
+  function adminBox(t) {
+    const note = field("Private note. The customer never sees this.", t.private_note, { area: true, rows: 3 });
+    return box(
+      "Shop only",
+      note,
+      h(
+        "div",
+        { class: "row" },
+        button("Save note", (e) => act(e.target, "save", { private_note: note.box.value }, "Saved")),
+        button(t.archived ? "Take out of the archive" : "Archive", (e) =>
+          act(e.target, "archive", { on: !t.archived }, t.archived ? "Back on the board" : "Archived"),
+        ),
+        t.archived &&
+          BOOT.me.owner &&
+          button(
+            "Delete for good",
+            (e) => {
+              if (
+                confirm(
+                  "Delete " + t.id + ", its messages and its photos? This cannot be undone." + "\n\nInvoices stay in Stripe.",
+                )
+              )
+                busy(e.target, async () => {
+                  await ask("destroy", { id: t.id });
+                  close();
+                  toast("Deleted");
+                  load();
+                });
+            },
+            "danger",
+          ),
+      ),
+      !t.archived &&
+        h("p", { class: "small muted" }, "Archiving takes a ticket off the board and closes the customer's page for it."),
+    );
+  }
+
+  /* ---- the page ---- */
+  async function logOut() {
+    try {
+      await ask("logout", {});
+    } finally {
+      location.reload();
+    }
+  }
+  const chip = (id, text, onclick) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: "chip",
+        id,
+        "aria-pressed": "false",
+        onclick: (e) => {
+          e.currentTarget.setAttribute("aria-pressed", String(onclick()));
+          draw();
+        },
+      },
+      text,
+    );
+  const views = [
+    ["board", "Board"],
+    ["list", "List"],
+  ].map(([k, v]) =>
+    h(
+      "button",
+      {
+        type: "button",
+        "aria-pressed": String(k === view),
+        onclick: () => {
+          view = k;
+          views.forEach((b, i) => b.setAttribute("aria-pressed", String((i === 0) === (k === "board"))));
+          draw();
+        },
+      },
+      v,
+    ),
+  );
+  const search = h("input", {
+    type: "search",
+    placeholder: "Search repairs",
+    "aria-label": "Search repairs",
+    oninput: () => {
+      show.q = search.value.trim();
+      draw();
+    },
+  });
+  const prio = h(
+    "select",
+    {
+      "aria-label": "Show by priority",
+      onchange: () => {
+        show.priority = prio.value;
+        draw();
+      },
+    },
+    h("option", { value: "" }, "Any priority"),
+    Object.entries(BOOT.priorities)
+      .reverse()
+      .map(([k, v]) => h("option", { value: k }, v)),
+  );
+  document.body.classList.add("staff");
+  document.body.append(
+    h(
+      "header",
+      { class: "top" },
+      h("h1", null, "Repair tickets", h("span", null, BOOT.shop)),
+      search,
+      button("New ticket", newTicket, "primary"),
+      button("Settings", () => Settings.open()),
+      button("Log out", logOut, "logout"),
+    ),
+    h(
+      "div",
+      { class: "bar" },
+      h("div", { class: "seg" }, views),
+      h("span", { id: "count", class: "muted" }),
+      chip("late", "Late", () => (show.late = !show.late)),
+      chip("fin", "Finished", () => (show.finished = !show.finished)),
+      chip("arc", "Archived", () => (show.archived = !show.archived)),
+      prio,
+    ),
+    main,
+    panel,
+  );
+  main.append(h("p", { class: "blank" }, "Loading…"));
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && panel.firstChild) close();
+  });
+
+  // The other files run just after this one, so wait for them.
+  addEventListener("DOMContentLoaded", async () => {
+    await load();
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (tickets.some((t) => t.id === id)) openTicket(id);
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !drag) load();
+    };
+    const sweep = async () => {
+      try {
+        if (document.visibilityState === "visible" && (await ask("pay_sweep", {})).checked) load();
+      } catch {
+        /* it will be tried again */
+      }
+    };
+    setInterval(refresh, 60000);
+    setInterval(sweep, 600000);
+    sweep();
+    document.addEventListener("visibilitychange", refresh);
+  });
+  return { load, sidePanel, box, close, logOut };
+})();

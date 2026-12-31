@@ -1,0 +1,80 @@
+# Open Repair Tickets
+
+A free ticket system for people who repair phones, graphics cards, consoles, computers and other devices. It runs on your own website, so there is no subscription and nobody else holds your customers' details.
+
+![The ticket board, with repairs in columns from Received to Ready](docs/images/board.png)
+
+## What it does
+
+**For you**
+
+- A board and a list of every repair, with search, due dates and priorities
+- Parts, labour and postage on each ticket, with what is left over from your quote
+- Photos and files, private notes and a full history
+- Emails to the customer when you change the stage, send a quote or write to them
+- Logins for staff, with optional two-step login
+
+**For your customers**
+
+- A page where they enter their repair number and email address to see how it is going
+- Messages, photos, and buttons to approve or decline your quote
+- An optional form to request a repair
+
+**Card payments, if you want them**
+
+- Connect your own [Stripe](https://stripe.com) account to send a fixed fee or a bill
+- Customers pay on Stripe's page, and the ticket changes to Paid by itself
+- Leave it off and everything else works the same
+
+![Three phone screens: a customer's repair with a quote to approve, the request form, and moving a ticket to a new stage](docs/images/phones.png)
+
+## What it costs
+
+Nothing. There is no paid version. You need a website to put it on, and if you choose to take cards, Stripe charges its own [fee on each payment](https://stripe.com/pricing).
+
+## What you need
+
+- A website with **https** and **PHP 8.1 or newer**. Most shared hosting has both.
+- The PHP extensions `mbstring`, `fileinfo`, `openssl` and `curl`, which are usually on already. `gd` is optional and makes small previews of photos.
+
+There is no database to set up, and nothing else to install.
+
+## Start here
+
+1. [Download the latest version](../../releases/latest) and unzip it.
+2. In the `repairs` folder, copy `config.sample.php` to `config.php`. Open it and make up a setup code.
+3. Upload the `repairs` folder to your website.
+4. Open `https://your-website/repairs/setup/` and fill in the form.
+
+The [install guide](docs/install.md) goes through each step.
+
+## Guides
+
+| Guide | What is in it |
+|---|---|
+| [Installing](docs/install.md) | Shared hosting, your own server, moving, updating |
+| [Using it](docs/using.md) | Tickets, quotes, messages, staff logins |
+| [Email](docs/email.md) | Getting emails to arrive |
+| [Card payments](docs/stripe.md) | Connecting Stripe, testing, refunds |
+| [Making it yours](docs/customising.md) | Colours, stage names, the request form, changing the code |
+| [Privacy, security and backups](docs/privacy-and-security.md) | What is stored, what you are responsible for |
+| [Fixing problems](docs/troubleshooting.md) | What to try first |
+
+## Good to know
+
+- It is made for one shop. In testing the board opened quickly with 2,000 tickets.
+- It does not work out VAT or sales tax, so check it fits if you have to charge tax. See [Card payments](docs/stripe.md#tax).
+- It is in English only.
+- Take regular backups. They are yours to make: [how to back up](docs/privacy-and-security.md#backups).
+
+## Helping out
+
+Bug reports, ideas and changes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). If you find a security problem, please follow [SECURITY.md](SECURITY.md) instead of opening an issue.
+
+## Licence
+
+[MIT](LICENSE). Use it, change it and share it for free, including in a business. It comes with no warranty.
+
+## Credits
+
+Created by [FinnTechRepairs](https://finntechrepairs.co.uk), from the ticket system used in the shop.

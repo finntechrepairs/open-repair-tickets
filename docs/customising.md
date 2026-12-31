@@ -1,0 +1,64 @@
+# Making it yours
+
+Most things can be changed in **Settings**, without touching any code.
+
+## Name, colours and look
+
+Under **Settings**, **Shop** you can set your shop name, a dark or light theme and an accent colour. Text on the accent colour turns black or white by itself so it stays readable. Your shop name on customer pages links to your website, and you can add a link to your privacy policy.
+
+## Repair numbers
+
+Choose 2 to 6 letters or numbers for the start, such as `FIX` for `FIX-7K2M9Q`. The rest is random, so nobody can work out other customers' numbers or how many repairs you do. Letters and numbers that look alike are left out. Existing tickets keep their numbers.
+
+## Names of the stages
+
+You can rename all eight, for example "Awaiting parts" to "Parts on order". Customers see the names too. The app still treats them by position:
+
+- the third one is where customers can answer a quote
+- the last two count as finished
+
+## Your lists
+
+Edit the kinds of device and the ways an item goes back to the customer, one on each line. They appear on tickets and on the request form.
+
+## The request form
+
+Under **Settings**, **Customers**, tick **Let customers request a repair online**. The form is at `/repairs/request/`. Use the text above the form to say what you repair, how long it takes and any fee.
+
+The form has some protection against spam built in: a hidden box, a minimum time to fill it in, and limits of 5 requests an hour from one place and 100 a day in total. If you put the form on a busy site, add the spam check below as well.
+
+## The spam check
+
+[Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) checks that a person is there, usually without puzzles. It has a free plan, and your website does not need to use Cloudflare.
+
+1. In your Cloudflare account, open **Turnstile** and add a widget for your website's address.
+2. Copy the site key and the secret key into **Settings**, **Customers**, **Spam check**.
+3. Open your customer page in a private window and check you can still get in.
+
+It is then used on the request form and when customers open a repair. If you use it, mention it in your privacy policy.
+
+## Is your site behind Cloudflare?
+
+If your website's DNS in Cloudflare shows an orange cloud, set **Is your website behind Cloudflare?** to Yes. Without this, the limits on repeated attempts treat all your visitors as one person, and a busy day could lock customers out.
+
+Only choose Yes if it is true. Otherwise somebody could get around the limits.
+
+## Changing the code
+
+You are welcome to. It is plain PHP, JavaScript and CSS with no build step, so you can edit a file and reload the page.
+
+| To change | Look in |
+|---|---|
+| What emails say | `lib/mail.php`, and the end of `lib/pay.php` for payment emails |
+| Colours and layout | `assets/style.css` |
+| The ticket board | `assets/staff.js` and `lib/staff-api.php` |
+| The customer page | `assets/customer.js` and `index.php` |
+| The request form | `assets/request.js` and `request/index.php` |
+| Currencies | `ORT_CURRENCIES` near the top of `lib/boot.php` |
+
+Two things to know:
+
+- Updating replaces the files you changed. Keep a copy, or use Git.
+- Browsers remember scripts and styles between visits. After changing one, raise `ORT_VERSION` in `lib/boot.php` so everyone gets the new one.
+
+[CONTRIBUTING.md](../CONTRIBUTING.md) explains how the code fits together and how to run the tests.

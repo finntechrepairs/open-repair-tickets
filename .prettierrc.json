@@ -1,0 +1,1 @@
+{"printWidth":130,"plugins":["@prettier/plugin-php"],"phpVersion":"8.1","singleQuote":false,"overrides":[{"files":"*.php","options":{"singleQuote":true,"tabWidth":4,"trailingCommaPHP":true,"braceStyle":"1tbs"}}]}
