@@ -15,9 +15,6 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - Your own currency, from a list of 22: pounds, euros, dollars and more
 - In English, Spanish, French, German or Arabic, for you and your customers
 - Logins for staff, with optional two-step login
-- **Tax and PDF invoices, if you need them:** your own rates, in your prices or on top, with numbered invoices, credit notes and a spreadsheet for your accounts
-- **Bookings, if you want them:** your opening hours, time to clear up after each one, a calendar, and your fee paid up front
-- **Extras you can switch on:** a dashboard of what needs attention and what each month came to, repairs assigned to people, and stock with low-stock warnings
 
 **For your customers**
 
@@ -32,6 +29,30 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - Leave it off and everything else works the same
 
 ![Three phone screens: a customer's repair with a quote to approve, the request form, and moving a ticket to a new stage](docs/images/phones.png)
+
+## More you can switch on
+
+Each of these is off until you switch it on in Settings, so a new shop starts simple.
+
+### Bookings
+
+Customers choose a time on the request form or on their repair page. Time to clear up is kept free after each booking, and you get a calendar of the week. If you take cards, customers can pay your fee to book: their time is held for 30 minutes while they pay. See [Bookings](docs/bookings.md).
+
+![The calendar: a week of bookings, each with its clearing up time, and an afternoon blocked out](docs/images/calendar.png)
+
+![Three phone screens: choosing a time with the fee shown, the time held until it is paid, and the booking confirmed](docs/images/booking-phones.png)
+
+### Dashboard, people and stock
+
+A dashboard of what needs attention, with warnings for repairs that are stuck in one stage, and what each month came to. Assign repairs to people. Keep count of your parts, with a warning when one runs low. See [Extras](docs/using.md#extras).
+
+![The dashboard: how many repairs are open, which need attention, and the figures for each month](docs/images/dashboard.png)
+
+### Tax and PDF invoices
+
+Enter your own tax rates, in your prices or added on top. Make numbered PDF invoices and credit notes in all five languages, and download a spreadsheet for your accounts. See [Tax and invoices](docs/invoices.md).
+
+<img src="docs/images/invoice.png" width="560" alt="An invoice with two taxed lines, one line without tax, the totals, and how to pay">
 
 ## What it costs
 
