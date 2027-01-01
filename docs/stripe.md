@@ -2,6 +2,8 @@
 
 This is optional. Until you add a Stripe key, nothing about payments shows on your tickets or your customers' pages.
 
+Want PayPal or something else instead? See [PayPal and other ways to pay](other-payments.md).
+
 ## How it works
 
 You can ask a customer for:

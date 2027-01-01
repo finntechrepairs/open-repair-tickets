@@ -27,6 +27,7 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - Connect your own [Stripe](https://stripe.com) account to send a fixed fee or a bill
 - Customers pay on Stripe's page, and the ticket changes to Paid by itself
 - Leave it off and everything else works the same
+- PayPal and others are not built in. There is a [guide to taking them, or adding one to your own copy](docs/other-payments.md)
 
 ![Three phone screens: a customer's repair with a quote to approve, the request form, and moving a ticket to a new stage](docs/images/phones.png)
 
@@ -84,6 +85,7 @@ The [install guide](docs/install.md) goes through each step.
 | [Tax and invoices](docs/invoices.md) | Your tax rates, PDF invoices, credit notes, the spreadsheet |
 | [Bookings](docs/bookings.md) | Opening hours, the calendar, a fee up front |
 | [Card payments](docs/stripe.md) | Connecting Stripe, testing, refunds |
+| [PayPal and other ways to pay](docs/other-payments.md) | Taking them without code, and a prompt for adding one to your own copy |
 | [Making it yours](docs/customising.md) | Colours, stage names, the request form, changing the code |
 | [Privacy, security and backups](docs/privacy-and-security.md) | What is stored, what you are responsible for |
 | [Fixing problems](docs/troubleshooting.md) | What to try first |

@@ -3,6 +3,7 @@
 ## 1.4.1
 
 - **Shops in Spain are warned** that the app does not meet Spain's rules for invoicing software (VERI\*FACTU), under **Settings**, **Invoices** and when making an invoice. It goes by the shop's time zone, and nothing is blocked.
+- A new guide, [PayPal and other ways to pay](docs/other-payments.md), with a prompt for adding another payment method to your own copy.
 - The invoices guide now lists [what six countries ask an invoice to show](docs/invoices.md#the-rules-in-six-countries).
 
 ## 1.4.0
