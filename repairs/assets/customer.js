@@ -114,6 +114,7 @@
       ),
       v.quote && quote(),
       v.payments.length > 0 && part(tr("Payments"), v.payments.map(payment)),
+      v.invoices.length > 0 && part(tr("Invoices"), v.invoices.slice().reverse().map(invoice)),
       part(tr("Messages"), messages(), write()),
       BOOT.photos && part(tr("Photos"), photos()),
     );
@@ -141,6 +142,7 @@
         "div",
         { class: "panel" },
         h("p", { class: "amount" }, q.shown),
+        q.taxes.length > 0 && h("p", { class: "small muted" }, q.taxes.join(". ")),
         note,
         h(
           "div",
@@ -173,6 +175,30 @@
           { class: "small muted" },
           tr("You pay on a secure page run by Stripe. This website never sees your card details."),
         ),
+    );
+  }
+  function invoice(i) {
+    return h(
+      "div",
+      { class: "panel" },
+      h(
+        "div",
+        { class: "row" },
+        h(
+          "div",
+          null,
+          h("div", null, i.credit ? tr("Credit note {0}", i.number) : tr("Invoice {0}", i.number)),
+          h("div", { class: "amount" }, i.amount),
+          h(
+            "div",
+            { class: "small muted" },
+            i.state === "open" ? tr("Pay by {0}", day(Date.parse(i.due + "T12:00") / 1000)) : day(i.made),
+          ),
+        ),
+        i.state === "paid" && h("span", { class: "tag good" }, tr("Paid")),
+        i.state === "cancelled" && h("span", { class: "tag" }, tr("Cancelled")),
+        h("a", { class: "btn small", href: "index.php?api=invoice&n=" + i.n }, tr("Download PDF")),
+      ),
     );
   }
   function messages() {

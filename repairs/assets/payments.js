@@ -3,9 +3,16 @@
 const Payments = (function () {
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
 
+  let refresh = null;
+
+  /** Returns a function that gives the fee the customer has paid, if they have. */
   async function draw(t, slot) {
+    refresh = null;
     let mode = "off",
-      items = [];
+      items = [],
+      editing = false;
+    const paidFee = () =>
+      items.find((i) => i.kind === "fee" && i.state === "paid" && i.refunded < i.amount && i.symbol === BOOT.symbol);
     const list = h("div"),
       b = Staff.box(tr("Card payments"), list);
     async function run(btn, action, body, said) {
@@ -28,6 +35,7 @@ const Payments = (function () {
         }
         show();
         Staff.load();
+        Invoices.again();
       });
     }
     const mine = () => (mode === "test" ? tr("yourself a test") : t.customer.email);
@@ -37,7 +45,11 @@ const Payments = (function () {
       return false;
     }
 
+    // The fee as the customer pays it: with tax, if the shop charges tax on it.
+    const feeLines = [{ p: BOOT.fee.amount, t: BOOT.fee.taxed && t.taxed !== 0 }];
+    const fee = Invoices.work(feeLines).total;
     function show() {
+      editing = false;
       const waiting = (k) => items.some((i) => i.kind === k && ["open", "making"].includes(i.state));
       const feeDone = waiting("fee") || items.some((i) => i.kind === "fee" && i.state === "paid" && i.refunded < i.amount);
       empty(list).append(
@@ -52,14 +64,14 @@ const Payments = (function () {
               BOOT.fee.amount > 0 &&
                 !feeDone &&
                 button(
-                  tr("Ask for the {0} ({1})", BOOT.fee.label.toLowerCase(), money(BOOT.fee.amount)),
+                  tr("Ask for the {0} ({1})", BOOT.fee.label.toLowerCase(), money(fee)),
                   (e) => {
-                    if (ready() && confirm(tr("Email {0} a link to pay {1}?", mine(), money(BOOT.fee.amount))))
-                      run(e.target, "pay_ask", { kind: "fee", pid: newId() }, tr("Sent"));
+                    if (ready() && confirm(tr("Email {0} a link to pay {1}?", mine(), money(fee))))
+                      run(e.target, "pay_ask", { kind: "fee", pid: newId(), total: fee }, tr("Sent"));
                   },
                   items.length ? "" : "primary",
                 ),
-              !waiting("bill") && button(tr("Make the bill"), bill),
+              !waiting("bill") && !(mode === "live" && Invoices.made()) && button(tr("Make the bill"), bill),
             ),
         ].filter(Boolean),
       );
@@ -98,6 +110,7 @@ const Payments = (function () {
             "ul",
             { class: "small muted" },
             i.lines.map((l) => h("li", null, l.d + ": " + money(l.p, i.symbol))),
+            i.tax_mode === "in" && Invoices.includes(i.taxes).map((x) => h("li", null, x)),
           ),
         i.error && h("p", { class: "small bad-text" }, i.error),
         i.disputed &&
@@ -153,97 +166,23 @@ const Payments = (function () {
 
     /* The bill starts from what is on the ticket, and a person checks it. */
     function bill() {
-      const rows = [],
-        lines = h("div"),
-        total = h("b"),
-        hint = h("p", { class: "small warn-text" }),
+      const ed = Invoices.editor(t, { many: false, fee: paidFee() }),
         pid = newId();
-      const sum = () => rows.reduce((s, r) => s + (readMoney(r.p.value) || 0), 0);
-      function count() {
-        const s = sum(),
-          q = t.quote;
-        total.textContent = money(s);
-        hint.textContent =
-          q != null && q !== s
-            ? s > q
-              ? tr("You quoted {0}, so this is {1} more.", money(q), money(s - q))
-              : tr("You quoted {0}, so this is {1} less.", money(q), money(q - s))
-            : "";
-      }
-      function add(d = "", p = null) {
-        const r = {
-          d: h("input", { value: d, placeholder: tr("What it's for"), "aria-label": tr("What it's for"), maxlength: 200 }),
-          p: h("input", {
-            value: plain(p),
-            placeholder: tr("Amount"),
-            "aria-label": tr("Amount"),
-            inputmode: "decimal",
-            oninput: count,
-          }),
-        };
-        const line = h(
-          "div",
-          { class: "bill-line" },
-          r.d,
-          r.p,
-          h(
-            "button",
-            {
-              type: "button",
-              class: "btn small",
-              "aria-label": tr("Remove line"),
-              onclick: () => {
-                rows.splice(rows.indexOf(r), 1);
-                line.remove();
-                count();
-              },
-            },
-            "×",
-          ),
-        );
-        rows.push(r);
-        lines.append(line);
-        count();
-        return r;
-      }
-      if (t.labour) add(tr("Labour"), t.labour);
-      t.parts.forEach((p) => p.cost && add(p.name + (p.qty > 1 ? " x" + p.qty : ""), p.cost * p.qty));
-      if (t.postage) add(tr("Return postage"), t.postage);
-      if (!rows.length) add(t.quote ? tr("Repair") : "", t.quote);
-      const fee = items.find((i) => i.kind === "fee" && i.state === "paid" && i.refunded < i.amount && i.symbol === BOOT.symbol);
-      const less =
-        fee &&
-        button(
-          tr("Take off the {0} already paid", money(fee.amount - fee.refunded)),
-          () => {
-            add(tr("Less {0} already paid", fee.label.toLowerCase()), fee.refunded - fee.amount);
-            less.remove();
-          },
-          "small",
-        );
+      editing = true;
       empty(list).append(
         h("p", { class: "small muted" }, tr("Check every line. This is what the customer sees and pays.")),
-        lines,
-        h(
-          "div",
-          { class: "row" },
-          button(tr("Add a line"), () => add().d.focus(), "small"),
-          less || "",
-        ),
-        h("p", { class: "row total" }, h("span", null, tr("Total")), total),
-        hint,
+        ...ed.node.filter(Boolean),
         h(
           "div",
           { class: "row" },
           button(
             tr("Send this bill"),
             (e) => {
-              if (!ready()) return;
-              const send = rows.map((r) => ({ d: r.d.value.trim(), p: readMoney(r.p.value) }));
-              if (!send.length || send.some((l) => !l.d || !l.p))
-                return toast(tr("Every line needs a description and an amount."), true);
-              if (confirm(tr("Email {0} a bill for {1}?", mine(), money(sum()))))
-                run(e.target, "pay_ask", { kind: "bill", pid, lines: send }, tr("Sent"));
+              const lines = ready() && ed.send();
+              if (!lines) return;
+              const total = ed.result().total;
+              if (confirm(tr("Email {0} a bill for {1}?", mine(), money(total))))
+                run(e.target, "pay_ask", { kind: "bill", pid, lines, total }, tr("Sent"));
             },
             "primary",
           ),
@@ -251,16 +190,20 @@ const Payments = (function () {
         ),
       );
     }
+    refresh = () => {
+      if (!editing) show();
+    };
     try {
       ({ mode, items } = await ask("pay_list", { id: t.id }));
     } catch (e) {
       list.append(h("p", { class: "small bad-text" }, e.message));
       slot.append(b);
-      return;
+      return paidFee;
     }
-    if (mode === "off" && !items.length) return; // a shop that does not use Stripe never sees this box
+    if (!slot.isConnected || (mode === "off" && !items.length)) return paidFee; // a shop that does not use Stripe never sees this box
     show();
     slot.append(b);
+    return paidFee;
   }
-  return { draw };
+  return { draw, again: () => refresh?.() };
 })();

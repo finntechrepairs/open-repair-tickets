@@ -134,6 +134,7 @@ const Shop = (function () {
     // Months from before the shop's first figures would only be rows of zeros.
     const last = months.months.findLastIndex((m) => m.done || m.cards.length);
     const rows = months.months.slice(0, Math.max(1, last + 1));
+    const taxed = rows.some((m) => m.tax);
     const unpriced = rows.reduce((n, m) => n + m.unpriced, 0);
     const name = (m) => new Date(m + "-15T12:00").toLocaleDateString(LOCALE, { month: "short", year: "numeric" });
     return box(
@@ -153,7 +154,8 @@ const Shop = (function () {
               [
                 tr("Month"),
                 tr("Completed"),
-                tr("Price"),
+                taxed ? tr("Price before tax") : tr("Price"),
+                taxed && tr("Tax"),
                 tr("Costs"),
                 tr("Left over"),
                 months.cards && (months.test ? tr("Test card payments") : tr("Card payments")),
@@ -172,6 +174,7 @@ const Shop = (function () {
                 h("td", null, name(m.month)),
                 h("td", null, count(m.done)),
                 h("td", null, money(m.price)),
+                taxed && h("td", null, money(m.tax)),
                 h("td", null, money(m.cost)),
                 h("td", { class: m.price < m.cost ? "bad-text" : "" }, money(m.price - m.cost)),
                 months.cards && h("td", null, m.cards.join(" + ") || money(0)),

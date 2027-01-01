@@ -586,6 +586,147 @@ with sync_playwright() as pw:
     fits(q2, 'settings, Extras')
     small.close()
 
+    # --- tax and the app's own invoices
+    check('no invoices until they are switched on', p.locator('[data-view=books]').count() == 0)
+    V = api.ask(
+        'create', {'name': 'Ada Byron', 'email': 'ada@example.com', 'type': 'Phone', 'model': 'Pixel 8a', 'labour': '40'}
+    )[1]
+    V = V['ticket']['id']
+    api.ask('part', {'id': V, 'name': 'Battery', 'cost': '12.50', 'qty': 2})
+    p.goto(BASE + '/staff/')
+    p.wait_for_selector('.card')
+    p.click('text=Settings')
+    p.click('.tabs >> text=Invoices')
+    p.check('label.tick:has-text("Work out tax") input')
+    p.select_option('label.field:has-text("The prices you type") select', 'on')
+    p.fill('input[aria-label="Name of the tax"]', 'VAT')
+    p.fill('input[aria-label="Rate, as a percentage"]', '20')
+    fill(p, 'Your tax number', 'VAT number GB123456789')
+    p.locator('.box', has_text='Work out tax').locator('button:text-is("Save")').click()
+    p.wait_for_selector('[data-view=books]')
+    check('switching tax on brings the list of invoices', read('settings')['tax_rates'] == [{'name': 'VAT', 'rate': 20000}])
+    p.click('text=Settings')
+    p.click('.tabs >> text=Invoices')
+    check('the rate is shown as it was typed', p.input_value('input[aria-label="Rate, as a percentage"]') == '20')
+    own = p.locator('.box', has_text='Make PDF invoices')
+    own.locator('label.tick input').check()
+    fill(p, 'Business name and address', 'Alex Example\n12 High Street')
+    fill(p, 'How to pay you', 'Account 00000000')
+    own.locator('button:text-is("Save")').click()
+    p.wait_for_selector('.toast:has-text("Type your password")')
+    own.locator('input[type=password]').fill('correct horse')
+    own.locator('button:text-is("Save")').click()
+    p.wait_for_selector('.toast:has-text("Saved")')
+    p.reload()
+    p.wait_for_selector('.card')
+    p.click(f'.card[data-id="{V}"]')
+    p.wait_for_selector('text=Make an invoice')
+    fill(p, 'Price quoted to the customer', '100')
+    live = p.locator('.box', has_text='Parts and cost')
+    check('the whole price shows as it is typed', 'Includes VAT 20%: £20. The customer pays £120' in live.inner_text())
+    fill(p, 'How much of it is taxed', '50')
+    check('and when only some of it is taxed', 'The customer pays £110' in live.inner_text())
+    fill(p, 'How much of it is taxed', '')
+    p.click('text=Save amounts')
+    p.wait_for_selector('text=Quoted £100 before tax')
+    check('what is left over is before tax', 'Left over £35' in live.inner_text(), live.inner_text())
+    p.click('text=Make an invoice')
+    inv = p.locator('#inv-box')
+    vals = [x.input_value() for x in inv.locator('.bill-line input:not([type=checkbox])').all()]
+    check('the invoice starts from the ticket', vals == ['Labour', '1', '40', 'Battery', '2', '12.50'], vals)
+    check('and says how it differs from the quote', 'You quoted £120, so this is £42 less.' in inv.inner_text(), inv.inner_text())
+    inv.locator('text=Use the quoted price instead').click()
+    check(
+        'or can be the quoted price', 'Total\n£120' in inv.inner_text() and 'You quoted' not in inv.inner_text(), inv.inner_text()
+    )
+    inv.scroll_into_view_if_needed()
+    fits(p, 'invoice form')
+    shot(p, 'invoice-form')
+    sent = len(mails())
+    inv.locator('text=Make the invoice').click()
+    p.wait_for_selector('#inv-box >> text=Invoice INV-0001')
+    check('asked first, then made and emailed', any('invoice for £120' in s for s in said) and len(mails()) == sent + 1)
+    with p.expect_download() as d:
+        inv.locator('text=Download PDF').click()
+    check(
+        'the PDF downloads',
+        d.value.suggested_filename == 'INV-0001.pdf' and open(d.value.path(), 'rb').read(5) == b'%PDF-',
+        d.value.suggested_filename,
+    )
+    inv.locator('button:text-is("Mark as paid")').click()
+    inv.locator('select').select_option('transfer')
+    inv.locator('.ask >> text=Mark as paid').click()
+    p.wait_for_selector('#inv-box .tag.good')
+    check(
+        'marked as paid',
+        'paid by bank transfer' in inv.inner_text() and 'marked as paid' in p.inner_text('#updates'),
+        inv.inner_text(),
+    )
+    inv.locator('button:text-is("Cancel")').click()
+    p.wait_for_selector('#inv-box >> text=Credit note INV-0002')
+    check('cancelled with a credit note, and another can be made', inv.locator('text=Make an invoice').count() == 1)
+    fits(p, 'invoices on a ticket')
+    p.click('.x')
+    api.ask(
+        'inv_make',
+        {'id': V, 'pid': pid(), 'name': 'Ada Byron', 'lines': [{'d': 'Repair', 'p': 10000, 'q': 1, 't': True}], 'total': 12000},
+    )
+    p.click('[data-view=books]')
+    p.wait_for_selector('.books')
+    check('the list adds up', [x.inner_text() for x in p.locator('.tiles b').all()] == ['£100', '£20', '£120', '£120'])
+    bad = p.evaluate(js)
+    with p.expect_download() as d:
+        p.click('text=Download as a spreadsheet')
+    check('the spreadsheet downloads', open(d.value.path(), encoding='utf-8-sig').read().count('\n') == 4)
+    shot(p, 'invoices')
+    p.fill('input[type=search]', 'INV-0002')
+    check('searching the list', p.locator('.books li').count() == 1)
+    p.fill('input[type=search]', '')
+    api.ask('settings_save', {'theme': 'light'})
+    p.reload()
+    p.click('[data-view=books]')
+    p.wait_for_selector('.books')
+    bad += p.evaluate(js)
+    api.ask('settings_save', {'theme': 'dark'})
+    check('the list is easy to read in both themes', not bad, bad)
+    small = b.new_context(**phone)
+    small.add_cookies([{'name': k, 'value': v, 'url': BASE + '/staff/'} for k, v in api.jar.items()])
+    q2 = small.new_page()
+    watch(q2)
+    q2.goto(BASE + '/staff/')
+    q2.click('[data-view=books]')
+    q2.wait_for_selector('.books')
+    check('invoices on a phone: nothing runs off the screen', q2.evaluate(wide))
+    shot(q2, 'phone-invoices')
+    q2.click('.books li >> text=Ticket >> nth=0')
+    q2.wait_for_selector('#inv-box >> text=INV-0003')
+    fits(q2, 'ticket with invoices')
+    q2.locator('#inv-box button:text-is("Cancel")').click()
+    q2.click('#inv-box >> text=Make an invoice')
+    fits(q2, 'invoice form')
+    q2.locator('#inv-box').scroll_into_view_if_needed()
+    shot(q2, 'phone-invoice-form')
+    q2.click('.x')
+    q2.click('text=Settings')
+    q2.click('.tabs >> text=Invoices')
+    fits(q2, 'settings, Invoices')
+    small.close()
+    api.ask(
+        'inv_make',
+        {'id': V, 'pid': pid(), 'name': 'Ada Byron', 'lines': [{'d': 'Repair', 'p': 10000, 'q': 1, 't': True}], 'total': 12000},
+    )
+    q2 = b.new_context(**phone).new_page()
+    watch(q2)
+    q2.goto(BASE + '/?r=' + V)
+    q2.fill('input[type=email]', 'ada@example.com')
+    q2.click('text=See my repair')
+    q2.wait_for_selector('h2:has-text("Invoices")')
+    with q2.expect_download() as d:
+        q2.locator('text=Download PDF').first.click()
+    check('the customer can download it, newest first', d.value.suggested_filename == 'INV-0005.pdf', d.value.suggested_filename)
+    fits(q2, 'customer with invoices')
+    q2.context.close()
+
     # --- other languages
     def wording(code):
         src = open(f'../repairs/assets/lang/{code}.js', encoding='utf-8').read()
@@ -646,7 +787,7 @@ with sync_playwright() as pw:
         left = english_left(p, code)
         sides(p, f'{code}: board')
         shot(p, f'{code}-board')
-        for view, ready in [('dash', '.months'), ('stock', 'tr[data-item]')]:
+        for view, ready in [('dash', '.months'), ('books', '.books'), ('stock', 'tr[data-item]')]:
             p.click(f'[data-view={view}]')
             p.wait_for_selector(ready)
             left += english_left(p, code)
@@ -663,6 +804,21 @@ with sync_playwright() as pw:
         p.wait_for_selector('.drawer .said, .drawer textarea')
         left += english_left(p, code)
         sides(p, f'{code}: ticket')
+        p.keyboard.press('Escape')
+        p.locator(f'.card[data-id="{V}"]').click()
+        p.wait_for_selector('#inv-box .payment')
+        left += english_left(p, code)
+        sides(p, f'{code}: ticket with invoices')
+        shot(p, f'{code}-invoices')
+        p.locator('#inv-box .danger').click()
+        p.locator('#inv-box .box > div > .row > .btn').last.click()
+        p.wait_for_selector('#inv-box .bill-line')
+        left += english_left(p, code)
+        sides(p, f'{code}: invoice form')
+        api.ask(
+            'inv_make',
+            {'id': V, 'pid': pid(), 'name': 'Ada', 'lines': [{'d': 'x', 'p': 10000, 'q': 1, 't': True}], 'total': 12000},
+        )
         shot(p, f'{code}-ticket')
         p.keyboard.press('Escape')
         p.click(f'button:text-is("{settings}"), a:text-is("{settings}")')

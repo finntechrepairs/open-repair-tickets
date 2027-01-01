@@ -15,6 +15,7 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - Your own currency, from a list of 22: pounds, euros, dollars and more
 - In English, Spanish, French, German or Arabic, for you and your customers
 - Logins for staff, with optional two-step login
+- **Tax and PDF invoices, if you need them:** your own rates, in your prices or on top, with numbered invoices, credit notes and a spreadsheet for your accounts
 - **Extras you can switch on:** a dashboard of what needs attention and what each month came to, repairs assigned to people, and stock with low-stock warnings
 
 **For your customers**
@@ -58,6 +59,7 @@ The [install guide](docs/install.md) goes through each step.
 | [Installing](docs/install.md) | Shared hosting, your own server, moving, updating |
 | [Using it](docs/using.md) | Tickets, quotes, messages, the dashboard, stock, staff logins |
 | [Email](docs/email.md) | Getting emails to arrive |
+| [Tax and invoices](docs/invoices.md) | Your tax rates, PDF invoices, credit notes, the spreadsheet |
 | [Card payments](docs/stripe.md) | Connecting Stripe, testing, refunds |
 | [Making it yours](docs/customising.md) | Colours, stage names, the request form, changing the code |
 | [Privacy, security and backups](docs/privacy-and-security.md) | What is stored, what you are responsible for |
@@ -66,7 +68,7 @@ The [install guide](docs/install.md) goes through each step.
 ## Good to know
 
 - It is made for one shop. In testing the board opened quickly with 2,000 tickets.
-- It does not work out VAT or sales tax, so check it fits if you have to charge tax. See [Card payments](docs/stripe.md#tax).
+- It does not know tax rates or rules. You enter your own rates, and should [check its invoices fit the law where you are](docs/invoices.md).
 - It comes in English, Spanish, French, German and Arabic. Only the English was written by a person: the other four are machine translations that no native speaker has checked yet, so [corrections are welcome](docs/customising.md#language). The guides are in English.
 - Take regular backups. They are yours to make: [how to back up](docs/privacy-and-security.md#backups).
 
@@ -76,7 +78,7 @@ Bug reports, ideas and changes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Licence
 
-[MIT](LICENSE). Use it, change it and share it for free, including in a business. It comes with no warranty.
+[MIT](LICENSE). Use it, change it and share it for free, including in a business. It comes with no warranty. The fonts in `repairs/lib/fonts` are Noto Sans, under the [SIL Open Font License](repairs/lib/fonts/OFL.txt).
 
 ## Credits
 

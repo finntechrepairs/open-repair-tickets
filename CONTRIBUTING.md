@@ -28,6 +28,8 @@ Then open `http://localhost:8000/setup/`. https is not needed on `localhost`.
 | `lib/files.php`, `lib/tickets.php` | Reading and writing the data folder |
 | `lib/guard.php` | Limits, spam check, logins |
 | `lib/pay.php` | Everything to do with Stripe |
+| `lib/tax.php`, `lib/invoices.php` | Tax, and the app's own invoices |
+| `lib/pdf.php`, `lib/fonts/` | Writes PDF files, including Arabic |
 | `lib/stock.php`, `lib/dash.php` | Stock, and what the dashboard adds up |
 | `assets/common.js` | Helpers every page uses |
 | `assets/lang/` | The wording in each language other than English |
@@ -35,7 +37,9 @@ Then open `http://localhost:8000/setup/`. https is not needed on `localhost`.
 Some rules keep it safe and simple:
 
 - **No other libraries and no build step.** Anyone should be able to edit a file and see the change.
-- **Money is a whole number** of pennies or cents, never a decimal.
+- **Money is a whole number** of pennies or cents, never a decimal. Tax rates are whole thousandths of a percent.
+- **The server decides what something costs.** The browser does the same sums to show them, and sends the total it showed. If they differ, nothing is made.
+- **An invoice never changes.** It keeps a copy of everything printed on it. Add to that copy; do not read Settings when drawing one.
 - **Change data only inside `Tickets::change()` or `Files::change()`.** They stop two people overwriting each other. When a change touches both a ticket and the stock, use `change_with_stock()`, which puts the stock back if the ticket cannot be saved.
 - **Customers see only what `Tickets::forCustomer()` lists.** A new field stays private until it is added there.
 - **Add text to pages with `h()`**, which never treats it as HTML.
@@ -50,6 +54,7 @@ You need Python 3 and `openssl`. No accounts are used: Stripe, Turnstile and the
 ```bash
 tests/run.sh                 # the server
 tests/run.sh extras          # the dashboard, people and stock
+tests/run.sh money           # tax and invoices
 tests/run.sh attacks         # attacks from the security reviews
 tests/run.sh browser         # a real browser (pip install playwright, then playwright install chromium)
 python3 tests/test_languages.py   # the language files (no server needed)

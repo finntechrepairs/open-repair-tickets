@@ -26,7 +26,7 @@ function is_stuck(array $t, int $since): bool {
  * The last 12 months, newest first, in the shop's time zone.
  *
  * A repair counts in the month it was moved to Completed. Its price is the one on the ticket, unless the
- * customer declined it. Card payments count in the month they were paid, less anything refunded since. The two
+ * customer declined it, before tax. Card payments count in the month they were paid, less anything refunded since. The two
  * are separate facts and are never added together: a card payment is usually for a repair counted here too.
  */
 function month_figures(): array {
@@ -37,6 +37,7 @@ function month_figures(): array {
             'done' => 0,
             'unpriced' => 0,
             'price' => 0,
+            'tax' => 0,
             'cost' => 0,
             'cards' => [],
         ];
@@ -51,7 +52,8 @@ function month_figures(): array {
         if ($t['quote'] === null || ($t['decision']['what'] ?? '') === 'declined') {
             $months[$m]['unpriced']++;
         } else {
-            $months[$m]['price'] += $t['quote'];
+            $months[$m]['price'] += Tickets::total($t) - Tickets::tax($t);
+            $months[$m]['tax'] += Tickets::tax($t);
         }
     }
     $pay = ort_payments();

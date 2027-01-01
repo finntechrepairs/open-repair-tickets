@@ -31,7 +31,7 @@ You can [rename them](customising.md#names-of-the-stages).
 
 ## Quotes
 
-1. Under **Parts and cost**, add your parts, labour and postage. Only you see these.
+1. Under **Parts and cost**, add your parts, labour and postage. Only you see these, unless you put them on a bill or an invoice.
 2. Fill in **Price quoted to the customer** and press **Save amounts**.
 3. Change the stage to **Quote sent** and press **Move and email them**.
 
@@ -77,14 +77,15 @@ You choose how long is too long for each stage, under **Settings**, **Extras**. 
 | Column | What it adds up |
 |---|---|
 | Completed | Repairs moved to Completed that month, if they are still there |
-| Price | The quoted price on those tickets |
+| Price | The quoted price on those tickets, before tax |
+| Tax | The tax on those prices, if you [charge it](invoices.md#tax) |
 | Costs | Their parts, labour and postage |
 | Left over | Price less costs |
 | Card payments | Payments through Stripe that month, less anything refunded since. Disputed payments are left out |
 
 Before you rely on it:
 
-- **It is a guide, not your accounts.** It does not work out tax, and it knows nothing about rent, tools or cash.
+- **It is a guide, not your accounts.** It goes by quotes, and knows nothing about rent or tools. For your tax, use the [list of invoices](invoices.md#the-list-of-invoices).
 - If you charged something other than the quote, change the quoted price on the ticket.
 - Don't add card payments to the price. They are usually for the same repairs.
 - A ticket you delete for good leaves the figures too.
@@ -121,7 +122,8 @@ Under **Settings**, **Logins**, an owner can add other people. You are asked for
 | Tickets, messages, files | Yes | Yes |
 | Ask for card payments and cancel them | Yes | Yes |
 | Stock: add, count and use | Yes | Yes |
-| Month by month figures, deleting stock items | No | Yes |
+| Make, cancel and email invoices, and mark them as paid | Yes | Yes |
+| Month by month figures, the list of invoices, deleting stock items | No | Yes |
 | Settings, Stripe keys, logins, deleting for good | No | Yes |
 
 Give each person their own login. The history shows who did what, and you can remove one person without changing anyone else's password.

@@ -11,6 +11,7 @@ Everything is in the data folder on your own hosting. Nothing is sent to the peo
 | Names, emails, phone numbers, device details, messages | `tickets/` | Until you delete the ticket |
 | Photos and files | `files/` | Until you delete them or the ticket |
 | What was asked for and paid | `payments/` | Until you delete the ticket |
+| Invoices: names, addresses, email addresses and what was repaired | `invoices/` | Until you delete the file yourself, even after the ticket is deleted |
 | Your stock, and who changed it and for which repair number | `stock.json` | The last 20 changes to each item |
 | Staff login names, and passwords in a form that cannot be read back | `users.json` | Until you remove the person |
 | Settings, including your email password | `settings.json` | Until you change them |
@@ -33,7 +34,7 @@ Only the services you switch on:
 
 - Tell customers what you keep and why, usually in a privacy policy. You can link to yours from every customer page.
 - Delete details you no longer need. The app never deletes a ticket by itself.
-- If a customer asks for their details to be deleted, archive the ticket and press **Delete for good**. Check your email inbox, your backups and Stripe too. You may have to keep some records, such as for tax.
+- If a customer asks for their details to be deleted, archive the ticket and press **Delete for good**. Check your email inbox, your backups and Stripe too. You may have to keep some records, such as for tax. [Invoices the app made](invoices.md#good-to-know) are kept when a ticket is deleted.
 
 ## Backups
 

@@ -282,6 +282,19 @@ final class Payments {
         }
         return null;
     }
+    /** Is this repair billed through Stripe? A test does not count, and nor does a bill that was refunded in full. */
+    public function hasBill(string $t): bool {
+        foreach ($this->get($t)['items'] as $i) {
+            if (
+                $i['kind'] === 'bill' &&
+                $i['live'] &&
+                (in_array($i['state'], ['making', 'open'], true) || ($i['state'] === 'paid' && $i['refunded'] < $i['amount']))
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
     public function link(string $t, array $i): string {
         return ort_url('pay/?r=' . $t . '.' . $i['token']);
     }
@@ -305,7 +318,7 @@ final class Payments {
     }
 
     /** Record a new request. Repeating the same $pid returns the first one, so a double tap cannot make two. */
-    public function ask(array $ticket, $pid, $kind, array $lines): array {
+    public function ask(array $ticket, $pid, $kind, array $lines, $shown = null): array {
         $live = $this->mode();
         if ($live === 'off') {
             throw new PayError(tr('Card payments are not switched on.'));
@@ -318,14 +331,23 @@ final class Payments {
         $cur = $s['currency'];
         $min = ORT_CURRENCIES[$cur][1];
         if ($kind === 'fee') {
-            $lines = [['d' => $s['fee_label'], 'p' => $s['fee_amount']]];
+            $lines = [
+                ['d' => $s['fee_label'], 'p' => $s['fee_amount'], 't' => $s['fee_taxed'] && ($ticket['taxed'] ?? null) !== 0],
+            ];
             if ($s['fee_amount'] < 1) {
                 throw new PayError(tr('Set your fee in Settings first.'));
             }
         }
-        $total = array_sum(array_column($lines, 'p'));
         if (!$lines || count($lines) > 20) {
             throw new PayError(tr('A bill needs between 1 and 20 lines.'));
+        }
+        $w = Tax::work($lines);
+        check_total($w, $shown);
+        $total = $w['total'];
+        foreach ($w['mode'] === 'on' ? $w['taxes'] : [] as $x) {
+            if ($x['amount'] !== 0) {
+                $lines[] = ['d' => Tax::name($x), 'p' => $x['amount']];
+            }
         }
         if ($total < $min || $total > self::MAX) {
             throw new PayError(tr('The total must be between {0} and {1}.', money($min), money(self::MAX)));
@@ -333,7 +355,7 @@ final class Payments {
         if ($ticket['customer']['email'] === '') {
             throw new PayError(tr('Add the customer\'s email address first.'));
         }
-        return $this->change($ticket['id'], function (&$r) use ($pid, $kind, $lines, $ticket, $live, $total, $cur, $s) {
+        return $this->change($ticket['id'], function (&$r) use ($pid, $kind, $lines, $ticket, $live, $total, $cur, $s, $w) {
             if (isset($r['items'][$pid])) {
                 return $r['items'][$pid];
             }
@@ -348,6 +370,9 @@ final class Payments {
                     throw new PayError(tr('That fee has already been paid.'));
                 }
             }
+            if ($kind === 'bill' && $live && ort_invoices()->current($ticket['id'])) {
+                throw new PayError(tr('This repair already has an invoice. Cancel it first to bill through Stripe instead.'));
+            }
             return $r['items'][$pid] = [
                 'id' => $pid,
                 'token' => bin2hex(random_bytes(16)),
@@ -357,6 +382,10 @@ final class Payments {
                 'currency' => $cur,
                 'amount' => $total,
                 'lines' => $lines,
+                'net' => $w['net'],
+                'tax' => $w['tax'],
+                'taxes' => $w['taxes'],
+                'tax_mode' => $w['mode'],
                 'state' => 'making',
                 'error' => '',
                 'created' => time(),
@@ -426,6 +455,13 @@ final class Payments {
             }
             $customer = $r['customers'][$wallet]['id'];
             if ($i['invoice'] === '') {
+                // Tax on top is a line of its own. Tax that is already in the prices is said at the bottom.
+                $foot = implode("\n", ($i['tax_mode'] ?? '') === 'in' ? Tax::lines($i['taxes'], $cur) : []);
+                $foot = trim($foot . "\n\n" . setting('invoice_footer'));
+                $facts = [['name' => tr('Repair number'), 'value' => $t]];
+                if (!empty($i['taxes']) && setting('tax_id') !== '') {
+                    $facts[] = ['name' => tr('Tax number'), 'value' => setting('tax_id')];
+                }
                 $inv = $step(
                     'i',
                     fn($k) => $s->post(
@@ -437,12 +473,12 @@ final class Payments {
                             'days_until_due' => setting('due_days'),
                             'auto_advance' => false,
                             'pending_invoice_items_behavior' => 'exclude',
-                            'custom_fields' => [['name' => tr('Repair number'), 'value' => $t]],
+                            'custom_fields' => $facts,
                             'metadata' => ['ort_ticket' => $t, 'ort_payment' => $pid],
                             'rendering' => [
                                 'pdf' => ['page_size' => in_array($cur, ['usd', 'cad', 'mxn'], true) ? 'letter' : 'a4'],
                             ],
-                        ] + (setting('invoice_footer') !== '' ? ['footer' => setting('invoice_footer')] : []),
+                        ] + ($foot !== '' ? ['footer' => $foot] : []),
                         $k,
                     ),
                 );
@@ -731,14 +767,17 @@ final class Payments {
         array_push(
             $l,
             tr('Total: {0}', $amt),
-            '',
-            tr('Pay here:'),
-            $this->link($t['id'], $i),
-            '',
-            tr(
-                'The link opens a secure payment page run by Stripe, where you can also download your invoice. Our website never sees your card details.',
-            ),
-            '',
+            ...Tax::lines($i['taxes'] ?? [], $i['currency']),
+            ...[
+                '',
+                tr('Pay here:'),
+                $this->link($t['id'], $i),
+                '',
+                tr(
+                    'The link opens a secure payment page run by Stripe, where you can also download your invoice. Our website never sees your card details.',
+                ),
+                '',
+            ],
         );
         if ($note !== '') {
             array_push($l, $note, '');

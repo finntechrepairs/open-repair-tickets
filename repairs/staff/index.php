@@ -8,6 +8,7 @@ if (!ort_ready()) {
     exit();
 }
 need_https(1);
+require dirname(__DIR__) . '/lib/invoices.php';
 require dirname(__DIR__) . '/lib/stock.php';
 require dirname(__DIR__) . '/lib/dash.php';
 require dirname(__DIR__) . '/lib/staff-api.php';
@@ -24,7 +25,7 @@ if (!$me) {
 }
 page(
     tr('Repair tickets') . ' | ' . $s['shop_name'],
-    ['common.js', 'staff.js', 'payments.js', 'shop.js', 'settings.js'],
+    ['common.js', 'staff.js', 'payments.js', 'invoices.js', 'shop.js', 'settings.js'],
     staff_boot($me),
     1,
 );

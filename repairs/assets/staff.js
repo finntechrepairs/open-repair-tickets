@@ -16,6 +16,7 @@ const Staff = (function () {
     try {
       const list = ask("list");
       if (BOOT.stock || view === "dash") await Shop.fresh(view);
+      if (view === "books") await Invoices.books();
       tickets = (await list).tickets;
       draw();
     } catch (e) {
@@ -24,6 +25,15 @@ const Staff = (function () {
       else oops(e);
     }
   }
+  /** Another part of the page has changed the open ticket. */
+  function changed(t) {
+    if (open?.id === t.id) {
+      open = t;
+      $("#updates")?.replaceWith(updatesBox(t));
+    }
+    load();
+  }
+  const has = (id) => tickets.some((t) => t.id === id);
   /** Do something to the open ticket, then show the result everywhere. */
   async function act(btn, action, body, said) {
     return busy(btn, async () => {
@@ -76,7 +86,7 @@ const Staff = (function () {
     ];
   }
   function draw() {
-    const shop = view === "dash" || view === "stock";
+    const shop = ["dash", "stock", "books"].includes(view);
     filters.hidden = shop;
     const list = shop ? [] : visible(),
       late = tickets.filter((t) => t.late && !t.archived).length;
@@ -89,11 +99,13 @@ const Staff = (function () {
         ? Shop.dashboard(tickets)
         : view === "stock"
           ? Shop.shelf(show.q)
-          : !tickets.length
-            ? h("p", { class: "blank" }, tr("No tickets yet. Press New ticket to add your first repair."))
-            : view === "list" || show.archived
-              ? table(list)
-              : board(list),
+          : view === "books"
+            ? Invoices.list(show.q)
+            : !tickets.length
+              ? h("p", { class: "blank" }, tr("No tickets yet. Press New ticket to add your first repair."))
+              : view === "list" || show.archived
+                ? table(list)
+                : board(list),
     );
     if (at) main.firstChild.scrollTo(at[0], at[1]);
   }
@@ -294,11 +306,13 @@ const Staff = (function () {
       detailsBox(t),
       moneyBox(t),
       h("div", { id: "pay-box" }),
+      h("div", { id: "inv-box" }),
       filesBox(t),
       updatesBox(t),
       adminBox(t),
     );
-    Payments.draw(t, $("#pay-box", body));
+    const inv = $("#inv-box", body);
+    Payments.draw(t, $("#pay-box", body)).then((fee) => Invoices.draw(t, inv, fee));
     body.scrollTop = at || 0;
   }
 
@@ -382,7 +396,10 @@ const Staff = (function () {
             { class: "small muted" },
             t.quote == null
               ? tr("Fill in the quoted price first, under Parts and cost.")
-              : tr("The customer will see the price of {0} and can approve or decline it.", money(t.quote)),
+              : tr(
+                  "The customer will see the price of {0} and can approve or decline it.",
+                  money(Invoices.workQuote(t.quote, t.taxed).total), // worked out afresh when a quote is sent
+                ),
           ),
         note,
         h(
@@ -545,7 +562,31 @@ const Staff = (function () {
     );
     const labour = field(tr("Labour"), plain(t.labour), { inputmode: "decimal" }),
       post = field(tr("Return postage"), plain(t.postage), { inputmode: "decimal" }),
-      quote = field(tr("Price quoted to the customer"), plain(t.quote), { inputmode: "decimal" });
+      quote = field(tr("Price quoted to the customer"), plain(t.quote), {
+        inputmode: "decimal",
+        help: BOOT.tax.on && (BOOT.tax.mode === "in" ? tr("With tax included.") : tr("Before tax, which is added on top.")),
+      }),
+      taxed = field(tr("How much of it is taxed"), plain(t.taxed ?? null), {
+        inputmode: "decimal",
+        placeholder: tr("All of it"),
+        help: tr("Leave empty for all of it. 0 means no tax."),
+      });
+    const pays = (taxes, sum) => [...Invoices.includes(taxes), tr("The customer pays {0}", money(sum))].join(". ");
+    const live = h("p", { class: "small muted" });
+    const preview = () => {
+      const q = readMoney(quote.box.value),
+        x = taxed.box.value.trim() === "" ? null : readMoney(taxed.box.value),
+        w = BOOT.tax.on && q != null && Invoices.workQuote(q, x);
+      live.textContent = w ? pays(w.taxes, w.total) : "";
+    };
+    quote.box.addEventListener("input", preview);
+    taxed.box.addEventListener("input", preview);
+    preview();
+    // The tax is kept as it was when the price was set. Say so if it would come out differently now.
+    const due = t.price ? t.price.total : t.quote,
+      now = t.quote != null && Invoices.workQuote(t.quote, t.taxed),
+      old = now && !t.decision && !finished(t.status) && (now.total !== due || now.tax !== (t.price?.tax || 0));
+    const before = due == null ? null : due - (t.price?.tax || 0);
     const total = t.parts.reduce((s, p) => s + p.cost * p.qty, 0) + (t.labour || 0) + (t.postage || 0);
     return box(
       tr("Parts and cost"),
@@ -553,20 +594,44 @@ const Staff = (function () {
       BOOT.stock && Shop.picker(act),
       form,
       h("div", { class: "pair" }, labour, post),
-      quote,
+      BOOT.tax.on ? h("div", { class: "pair" }, quote, taxed) : quote,
+      BOOT.tax.on && live,
+      old &&
+        h(
+          "div",
+          { class: "banner warn" },
+          h(
+            "p",
+            null,
+            t.price
+              ? tr("This price was set with different tax: {0}.", pays(t.price.taxes, due))
+              : tr("This price was set without tax, so the customer pays {0}.", money(due)),
+          ),
+          button(tr("Work out the tax again"), (e) => act(e.target, "save", { retax: true }, tr("Saved")), "small"),
+        ),
       button(tr("Save amounts"), (e) =>
-        act(e.target, "save", { labour: labour.box.value, postage: post.box.value, quote: quote.box.value }, tr("Saved")),
+        act(
+          e.target,
+          "save",
+          {
+            labour: labour.box.value,
+            postage: post.box.value,
+            quote: quote.box.value,
+            ...(BOOT.tax.on && { taxed: taxed.box.value }),
+          },
+          tr("Saved"),
+        ),
       ),
       h("p", { class: "row total" }, h("span", null, tr("Total of the above")), h("b", null, money(total))),
       t.quote != null &&
         h(
           "p",
           { class: "row total" },
-          h("span", null, tr("Quoted {0}", money(t.quote))),
+          h("span", null, t.price?.tax ? tr("Quoted {0} before tax", money(before)) : tr("Quoted {0}", money(before))),
           h(
             "b",
-            { class: t.quote < total ? "bad-text" : "" },
-            (t.quote < total ? tr("Short by") + " " : tr("Left over") + " ") + money(Math.abs(t.quote - total)),
+            { class: before < total ? "bad-text" : "" },
+            (before < total ? tr("Short by") + " " : tr("Left over") + " ") + money(Math.abs(before - total)),
           ),
         ),
     );
@@ -679,7 +744,7 @@ const Staff = (function () {
         customer: tr("From the customer"),
         note: tr("Private note"),
       })[x.kind] || "";
-    return box(
+    const b = box(
       tr("Messages and history"),
       text,
       h(
@@ -710,6 +775,8 @@ const Staff = (function () {
           ),
       ),
     );
+    b.id = "updates";
+    return b;
   }
   function adminBox(t) {
     const note = field(tr("Private note. The customer never sees this."), t.private_note, { area: true, rows: 3 });
@@ -729,7 +796,12 @@ const Staff = (function () {
             tr("Delete for good"),
             (e) => {
               if (
-                confirm(tr("Delete {0}, its messages and its photos? This cannot be undone.\n\nInvoices stay in Stripe.", t.id))
+                confirm(
+                  tr(
+                    "Delete {0}, its messages and its photos? This cannot be undone.\n\nInvoices are kept, here and in Stripe.",
+                    t.id,
+                  ),
+                )
               )
                 busy(e.target, async () => {
                   await ask("destroy", { id: t.id });
@@ -774,6 +846,7 @@ const Staff = (function () {
     ["board", tr("Board")],
     ["list", tr("List")],
     BOOT.stock && ["stock", tr("Stock")],
+    BOOT.books && ["books", tr("Invoices")],
   ]
     .filter(Boolean)
     .map(([k, v]) =>
@@ -785,8 +858,9 @@ const Staff = (function () {
           "aria-pressed": String(k === view),
           onclick: () => {
             look(k);
+            if (k === "books") return load(); // there is nothing to show until the list has come
             draw();
-            if (k === "dash" || k === "stock") load();
+            if (["dash", "stock"].includes(k)) load();
           },
         },
         v,
@@ -796,7 +870,7 @@ const Staff = (function () {
   function look(k) {
     view = k;
     views.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === k)));
-    search.placeholder = k === "stock" ? tr("Search stock") : tr("Search repairs");
+    search.placeholder = { stock: tr("Search stock"), books: tr("Search invoices") }[k] || tr("Search repairs");
     search.setAttribute("aria-label", search.placeholder);
   }
   const search = h("input", {
@@ -886,5 +960,5 @@ const Staff = (function () {
     sweep();
     document.addEventListener("visibilitychange", refresh);
   });
-  return { load, draw, openTicket, sidePanel, box, close, logOut };
+  return { load, draw, changed, has, openTicket, sidePanel, box, close, logOut };
 })();

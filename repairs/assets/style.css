@@ -579,6 +579,7 @@ input[type="color"] {
 }
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   overflow: hidden;
@@ -805,6 +806,29 @@ tbody tr:hover {
 .tools {
   padding: 12px 0;
 }
+.tools select {
+  width: auto;
+}
+.listing > .tiles {
+  margin-bottom: 12px;
+}
+.books li {
+  cursor: default;
+}
+.books li:hover {
+  background: none;
+}
+.books .sum {
+  min-width: 90px;
+  text-align: end;
+}
+
+div:has(> .ask) + .does {
+  display: none;
+}
+.foot-note {
+  padding: 14px 10px;
+}
 .tools > :first-child.btn {
   margin-inline-end: 0;
 }
@@ -904,7 +928,8 @@ tbody tr:hover {
 .panel-body > * {
   flex: none;
 }
-#pay-box:empty {
+#pay-box:empty,
+#inv-box:empty {
   display: none;
 }
 #move:empty {
@@ -984,6 +1009,16 @@ tbody tr:hover {
 .bill-line .btn {
   min-height: 42px;
 }
+.bill-line.more {
+  grid-template-columns: 66px minmax(0, 1fr) auto auto;
+  margin-bottom: 12px;
+}
+.bill-line.more > :first-child {
+  grid-column: 1/-1;
+}
+.bill-line.more > :first-child + input:nth-last-child(3) {
+  grid-column: 1 / span 2;
+}
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1007,6 +1042,9 @@ summary {
   color: var(--link);
 }
 @media (max-width: 640px) {
+  .books .sum {
+    text-align: start;
+  }
   .staff input,
   .staff select,
   .staff textarea {

@@ -48,7 +48,7 @@ Do not test with a real card. Stripe's terms do not allow it, even with a live k
 Invoices come from your Stripe account, so they show the business name and address you gave Stripe.
 
 - Check your name, support email and address under [Public business information](https://dashboard.stripe.com/settings/public). **If you work from home, check whether customers would see your home address.**
-- The law where you live may require certain details on an invoice, such as your legal name or an address for legal documents. You can add text to the bottom of every invoice under **Settings**, **Payments**, **Your bills**.
+- The law where you live may require certain details on an invoice, such as your legal name or an address for legal documents. You can add text to the bottom of every invoice under **Settings**, **Invoices**, **Every invoice**.
 
 ## 3. Go live
 
@@ -66,7 +66,7 @@ The app refuses a live key that can do everything (`sk_live_`). With a limited k
 | Send a customer their link again | **Email again** or **Copy link** on the ticket |
 | Cancel a request | **Cancel** on the ticket. The link stops working |
 | Refund | **Refund or view in Stripe** on the ticket, then refund it there. The ticket updates by itself |
-| Record a payment made another way | Open the invoice in Stripe and mark it as paid outside Stripe |
+| Record a payment made another way | Open the invoice in Stripe and mark it as paid outside Stripe. Or cancel the bill and make [your own invoice](invoices.md#your-own-invoices) |
 
 If a customer disputes a payment with their bank, you are emailed and the ticket is marked **Disputed**. Reply in Stripe before its deadline.
 
@@ -74,7 +74,13 @@ If a notice from Stripe goes missing, the app checks unpaid requests itself abou
 
 ## Tax
 
-The app does not work out VAT, GST or sales tax, and does not show it on invoices. If you are registered for tax, ask your accountant whether these invoices meet the rules before you use them.
+If you [switch tax on](invoices.md#tax), it is worked out on your fee and your bills:
+
+- **Tax added on top** is a line of its own on the Stripe invoice.
+- **Tax already in your prices** is said at the bottom of it.
+- Your tax number is at the top.
+
+The app does not use Stripe Tax, which Stripe charges for. To Stripe, your tax is only part of the price, so Stripe's own tax reports leave it out. Use the app's [list of invoices](invoices.md#the-list-of-invoices) instead. Ask your accountant whether these invoices meet the rules where you are.
 
 ## Limits
 

@@ -45,15 +45,18 @@ function visit_code(array $t): string {
 
 function customer_view(array $t): array {
     require_once __DIR__ . '/pay.php';
+    require_once __DIR__ . '/invoices.php';
     $v = Tickets::forCustomer($t);
     if ($v['quote']) {
         $v['quote']['shown'] = money($v['quote']['amount']);
     }
     try {
         $v['payments'] = ort_payments()->forCustomer($t['id']);
+        $v['invoices'] = ort_invoices()->forCustomer($t['id']);
     } catch (Throwable $e) {
         error_log(ORT_NAME . ': ' . $e->getMessage());
-        $v['payments'] = [];
+        $v['payments'] ??= [];
+        $v['invoices'] = [];
     }
     return ['view' => $v, 'code' => visit_code($t)];
 }

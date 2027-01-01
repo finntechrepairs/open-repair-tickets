@@ -59,6 +59,9 @@ for f in [
     'lib/tickets.php',
     'lib/stock.php',
     'lib/dash.php',
+    'lib/tax.php',
+    'lib/pdf.php',
+    'lib/invoices.php',
 ]:
     r = http(f'{BASE}/{f}')
     check(f'{f} shows nothing', r[0] in (403, 404) and '<?php' not in r[1]['raw'] and 'function' not in r[1]['raw'], r)
@@ -312,7 +315,7 @@ check(
     and 'New screen needed' in mails()[-1]['text'],
 )
 q = cu.ask('me')[1]['view']['quote']
-check('customer sees the quote', q == {'amount': 15000, 'open': True, 'decision': '', 'shown': '£150'}, q)
+check('customer sees the quote', q == {'amount': 15000, 'taxes': [], 'open': True, 'decision': '', 'shown': '£150'}, q)
 check('an answer to an old price is refused', cu.ask('answer', {'what': 'approved', 'amount': 9900})[0] == 409)
 r = cu.ask('answer', {'what': 'approved', 'amount': 15000, 'note': 'Go ahead'})
 check(

@@ -112,7 +112,7 @@ def mails():
                 {
                     'to': m['to'],
                     'subject': str(e['Subject']),
-                    'text': e.get_content().replace('\r\n', '\n'),
+                    'text': e.get_body().get_content().replace('\r\n', '\n'),
                     'head': e,
                     'raw': m['raw'],
                 }

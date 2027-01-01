@@ -27,6 +27,17 @@ if ($api === 'photo') {
     }
     ort_tickets()->send($t, $f, !empty($_GET['thumb']));
 }
+if ($api === 'invoice') {
+    require_once __DIR__ . '/lib/pay.php';
+    require_once __DIR__ . '/lib/invoices.php';
+    $t = visit();
+    $i = $t ? ort_invoices()->find($t['id'], $_GET['n'] ?? '') : null;
+    if (!$i) {
+        http_response_code(404);
+        exit();
+    }
+    send_invoice($t['id'], $i);
+}
 if ($api !== '') {
     answer(function () use ($api) {
         if ($api === 'me') {
@@ -115,16 +126,17 @@ if ($api !== '') {
                 if ($t['status'] !== 'quote_sent' || $t['quote'] === null || $t['decision']) {
                     throw new UserError(tr('This quote is no longer waiting for an answer. Please reload the page.'), 409);
                 }
-                if ($t['quote'] !== ($in['amount'] ?? null)) {
+                $total = Tickets::total($t);
+                if ($total !== ($in['amount'] ?? null)) {
                     throw new UserError(tr('The quote has just changed. Please reload the page and check it again.'), 409);
                 }
-                $t['decision'] = ['what' => $what, 'amount' => $t['quote'], 'ts' => time()];
+                $t['decision'] = ['what' => $what, 'amount' => $total, 'ts' => time()];
                 Tickets::log(
                     $t,
                     'customer',
                     ($what === 'approved'
-                        ? tr('Approved the quote of {0}', money($t['quote']))
-                        : tr('Declined the quote of {0}', money($t['quote']))) . ($note !== '' ? ': ' . $note : ''),
+                        ? tr('Approved the quote of {0}', money($total))
+                        : tr('Declined the quote of {0}', money($total))) . ($note !== '' ? ': ' . $note : ''),
                     'customer',
                 );
             });

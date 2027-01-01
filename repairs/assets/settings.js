@@ -16,8 +16,8 @@ const Settings = (function () {
         busy(save, async () => {
           const out = {};
           for (const [k, f] of Object.entries(fields)) {
-            const b = f.box;
-            out[k] = b.type === "checkbox" ? b.checked : b.value;
+            const b = f.box || {};
+            out[k] = f.read ? f.read() : b.type === "checkbox" ? b.checked : b.value;
           }
           if (!now.hidden) out.now = now.box.value;
           try {
@@ -32,7 +32,7 @@ const Settings = (function () {
           const now_on = d.boot;
           if (
             (out.language && out.language !== document.documentElement.lang) ||
-            ["dash", "assign", "stock"].some((k) => BOOT[k] !== now_on[k])
+            ["dash", "assign", "stock", "books"].some((k) => BOOT[k] !== now_on[k])
           )
             return location.reload(); // a different language, or different buttons at the top
           Object.assign(BOOT, d.boot);
@@ -325,15 +325,101 @@ const Settings = (function () {
             rows: 4,
             help: tr("For example what it covers and when you refund it."),
           }),
+          ...(BOOT.tax.on && { fee_taxed: tick(tr("Charge tax on the fee"), s.fee_taxed) }),
         }),
         group(tr("Your bills"), {
-          bill_note: field(tr("Text in the bill email"), s.bill_note, { area: true, rows: 3 }),
+          bill_note: field(tr("Text in the bill email"), s.bill_note, {
+            area: true,
+            rows: 3,
+            help: tr("The text and days to pay on the invoice itself are under Invoices."),
+          }),
+        }),
+      ];
+    },
+    Invoices: () => {
+      const s = d.settings,
+        next = field(tr("Next number"), d.next, {
+          inputmode: "numeric",
+          help: tr("If you have made invoices before, carry on from your own numbers. It can only go up."),
+        });
+      const go = button(tr("Save"), () =>
+        busy(go, async () => {
+          d = await ask("inv_next", { next: next.box.value });
+          toast(tr("Saved"));
+          draw();
+        }),
+      );
+      return [
+        group(
+          tr("Tax"),
+          {
+            tax_on: tick(
+              tr("Work out tax"),
+              s.tax_on,
+              tr("Only for a business that has to charge it, for example because it is registered for VAT or GST."),
+            ),
+            tax_mode: field(tr("The prices you type"), s.tax_mode, {
+              choices: [
+                ["in", tr("Include tax")],
+                ["on", tr("Are before tax, which is added on top")],
+              ],
+            }),
+            tax_rates: rates(s.tax_rates),
+            tax_id: field(tr("Your tax number, as it should appear"), s.tax_id, {
+              maxlength: 60,
+              placeholder: tr("Such as VAT number GB123456789"),
+            }),
+          },
+          [],
+          [
+            h(
+              "p",
+              { class: "small muted" },
+              tr(
+                "Check the rates yourself, as the app does not know them. All of them apply to every taxed price. Prices already on tickets keep the tax they have.",
+              ),
+            ),
+          ],
+        ),
+        group(
+          tr("Your own invoices"),
+          {
+            invoice_on: tick(
+              tr("Make PDF invoices"),
+              s.invoice_on,
+              tr("For repairs paid in cash, by bank transfer and so on. Bills sent through Stripe already have an invoice."),
+            ),
+            invoice_from: field(tr("Business name and address"), s.invoice_from, {
+              area: true,
+              rows: 4,
+              maxlength: 400,
+              help: tr("Shown under your shop name. Your customers will see it."),
+            }),
+            invoice_pay: field(tr("How to pay you"), s.invoice_pay, {
+              area: true,
+              rows: 3,
+              maxlength: 600,
+              help: tr("Such as your bank details. Shown on invoices that have not been paid."),
+            }),
+            invoice_prefix: field(tr("Invoice numbers start with"), s.invoice_prefix, { maxlength: 12 }),
+            paper: field(tr("Paper"), s.paper, {
+              choices: [
+                ["a4", "A4"],
+                ["letter", "US Letter"],
+              ],
+            }),
+          },
+          [],
+          [],
+        ),
+        box(tr("Invoice numbers"), next, go),
+        group(tr("Every invoice"), {
           due_days: field(tr("Days to pay"), s.due_days, { type: "number", min: 1, max: 90 }),
           invoice_footer: field(tr("Text at the bottom of every invoice"), s.invoice_footer, {
             area: true,
             rows: 3,
             help: tr(
-              "The law where you are may say what an invoice must show, such as your legal name, address or tax number. Tax is not worked out for you.",
+              "Used on Stripe's invoices too. The law where you are may say what an invoice must show, such as your legal name or address.",
             ),
           }),
         }),
@@ -387,6 +473,55 @@ const Settings = (function () {
       f,
       save,
     );
+  }
+  /** A list of taxes, each with a name and a rate. */
+  function rates(list) {
+    const rows = h("div"),
+      kept = [];
+    function add(name = "", rate = null) {
+      const r = {
+        name: h("input", { value: name, placeholder: tr("Such as VAT"), "aria-label": tr("Name of the tax"), maxlength: 24 }),
+        rate: h("input", {
+          value: rate == null ? "" : String(rate / 1000),
+          placeholder: "%",
+          "aria-label": tr("Rate, as a percentage"),
+          inputmode: "decimal",
+        }),
+      };
+      const line = h(
+        "div",
+        { class: "bill-line" },
+        r.name,
+        r.rate,
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn small",
+            "aria-label": tr("Remove this tax"),
+            onclick: () => {
+              kept.splice(kept.indexOf(r), 1);
+              line.remove();
+            },
+          },
+          "×",
+        ),
+      );
+      kept.push(r);
+      rows.append(line);
+      return r;
+    }
+    list.forEach((x) => add(x.name, x.rate));
+    if (!list.length) add();
+    const n = h(
+      "div",
+      { class: "field" },
+      h("span", null, tr("Taxes and their rates")),
+      rows,
+      button(tr("Add another tax"), () => add().name.focus(), "small"),
+    );
+    n.read = () => kept.map((r) => ({ name: r.name.value, rate: r.rate.value }));
+    return n;
   }
   function stuckDays(s) {
     const f = Object.entries(s.stuck).map(([k, v]) => {
@@ -633,6 +768,7 @@ const Settings = (function () {
     Customers: tr("Customers"),
     Email: tr("Email"),
     Payments: tr("Payments"),
+    Invoices: tr("Invoices"),
     Extras: tr("Extras"),
     Logins: tr("Logins"),
   };

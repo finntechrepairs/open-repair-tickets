@@ -8,8 +8,8 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
     exit();
 }
 
-/** Send one email. Returns false, and keeps the reason for the Settings page, if it fails. */
-function send_mail(string $to, string $subject, string $text): bool {
+/** Send one email, perhaps with files: [name, type, contents]. Returns false, and keeps the reason for the Settings page, if it fails. */
+function send_mail(string $to, string $subject, string $text, array $files = []): bool {
     $s = setting();
     $error = '';
     try {
@@ -24,11 +24,24 @@ function send_mail(string $to, string $subject, string $text): bool {
             'From: ' . mail_word($s['shop_name'], true) . ' <' . $from . '>',
             'Reply-To: ' . (email($s['shop_email']) ?: $from),
             'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
             'Auto-Submitted: auto-generated',
         ];
+        $type = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'];
         $body = chunk_split(base64_encode(str_replace("\n", "\r\n", $text)), 76, "\r\n");
+        if ($files) {
+            $b = 'ort-' . bin2hex(random_bytes(16));
+            $body = "--$b\r\n" . implode("\r\n", $type) . "\r\n\r\n" . $body;
+            foreach ($files as [$name, $kind, $data]) {
+                // The app makes these names itself, out of plain letters and numbers.
+                $body .=
+                    "--$b\r\nContent-Type: $kind; name=\"$name\"\r\nContent-Transfer-Encoding: base64\r\n" .
+                    "Content-Disposition: attachment; filename=\"$name\"\r\n\r\n" .
+                    chunk_split(base64_encode($data), 76, "\r\n");
+            }
+            $body .= "--$b--\r\n";
+            $type = ["Content-Type: multipart/mixed; boundary=\"$b\""];
+        }
+        array_push($head, ...$type);
         if ($s['mail_how'] === 'smtp') {
             smtp_send(
                 $s,
@@ -163,7 +176,7 @@ function smtp_send(array $s, string $from, string $to, string $message): void {
 /* ---- what the emails say ------------------------------------------------- */
 
 /** Tell a customer about their repair. $extra goes in the middle. */
-function mail_customer(array $t, string $subject, array $extra, bool $greet = true): bool {
+function mail_customer(array $t, string $subject, array $extra, bool $greet = true, array $files = []): bool {
     if ($t['customer']['email'] === '') {
         return false;
     }
@@ -179,7 +192,7 @@ function mail_customer(array $t, string $subject, array $extra, bool $greet = tr
         '',
         setting('shop_name'),
     ];
-    return send_mail($t['customer']['email'], $subject, implode("\n", $lines));
+    return send_mail($t['customer']['email'], $subject, implode("\n", $lines), $files);
 }
 function mail_stage(array $t, string $note): bool {
     $dev = Tickets::device($t);
@@ -193,7 +206,13 @@ function mail_stage(array $t, string $note): bool {
         array_push($l, '', $note);
     }
     if ($t['status'] === 'quote_sent' && $t['quote'] !== null) {
-        array_push($l, '', tr('Your quote: {0}', money($t['quote'])), tr('You can approve or decline it on the page below.'));
+        array_push(
+            $l,
+            '',
+            tr('Your quote: {0}', money(Tickets::total($t))),
+            ...Tax::lines($t['price']['taxes'] ?? []),
+            ...[tr('You can approve or decline it on the page below.')],
+        );
     }
     return mail_customer($t, tr('Your repair {0}: {1}', $t['id'], $now), $l);
 }

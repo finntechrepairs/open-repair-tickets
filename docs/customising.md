@@ -97,6 +97,7 @@ You are welcome to. It is plain PHP, JavaScript and CSS with no build step, so y
 | What emails say | `lib/mail.php`, and the end of `lib/pay.php` for payment emails |
 | Colours and layout | `assets/style.css` |
 | The ticket board | `assets/staff.js` and `lib/staff-api.php` |
+| Tax and invoices | `assets/invoices.js`, `lib/tax.php`, and `lib/invoices.php`, where `invoice_pdf()` is what an invoice looks like |
 | The dashboard and stock | `assets/shop.js`, `lib/dash.php` and `lib/stock.php` |
 | The customer page | `assets/customer.js` and `index.php` |
 | The request form | `assets/request.js` and `request/index.php` |

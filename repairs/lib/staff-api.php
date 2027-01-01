@@ -31,7 +31,12 @@ function staff_boot(array $me): array {
         'priorities' => Tickets::priorities(),
         'devices' => $s['devices'],
         'returns' => $s['returns'],
-        'fee' => ['label' => $s['fee_label'], 'amount' => $s['fee_amount']],
+        'fee' => ['label' => $s['fee_label'], 'amount' => $s['fee_amount'], 'taxed' => $s['fee_taxed']],
+        'tax' => ['on' => Tax::on(), 'mode' => $s['tax_mode'], 'rates' => $s['tax_rates']],
+        'invoices' => $s['invoice_on'],
+        'books' => $me['role'] === 'owner' && ($s['invoice_on'] || Tax::on()),
+        'ways' => Invoices::ways(),
+        'symbols' => array_map(fn($c) => $c[0], ORT_CURRENCIES),
         'maxMb' => upload_limit(),
         'dash' => $s['dash_on'],
         'assign' => $s['assign_on'],
@@ -147,7 +152,7 @@ function staff_api(string $api): void {
 
     /* ---- looking ---- */
     if ($api === 'list') {
-        $tags = ort_payments()->tags();
+        $tags = array_merge_recursive(ort_payments()->tags(), ort_invoices()->tags());
         reply(['tickets' => array_map(fn($t) => summary($t, $tags), $board->all()), 'csrf' => $me['csrf']]);
     }
     if ($api === 'get') {
@@ -168,6 +173,29 @@ function staff_api(string $api): void {
             throw new UserError(tr('Only the owner can do that.'), 403);
         }
         reply(month_figures());
+    }
+    if ($api === 'inv_pdf') {
+        $tid = is_string($_GET['id'] ?? null) ? $_GET['id'] : '';
+        $i = ort_invoices()->find($tid, $_GET['n'] ?? '');
+        if (!$i) {
+            http_response_code(404);
+            exit();
+        }
+        send_invoice($tid, $i);
+    }
+    if ($api === 'inv_list' || $api === 'inv_csv') {
+        if ($me['role'] !== 'owner') {
+            throw new UserError(tr('Only the owner can do that.'), 403);
+        }
+        if ($api === 'inv_list') {
+            reply(['items' => ort_invoices()->list()]);
+        }
+        $m = $_GET['m'] ?? '';
+        $m = is_string($m) && preg_match('/^\d{4}-\d\d$/D', $m) ? $m : '';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="invoices' . ($m === '' ? '' : "-$m") . '.csv"');
+        echo ort_invoices()->csv($m);
+        exit();
     }
     if ($api === 'file') {
         $t = $board->get($_GET['id'] ?? '');
@@ -234,7 +262,8 @@ function staff_api(string $api): void {
         if (isset($in['due'])) {
             $t['due'] = preg_match('/^\d{4}-\d\d-\d\d$/D', (string) $in['due']) ? $in['due'] : '';
         }
-        foreach (['quote', 'labour', 'postage', 'value'] as $k) {
+        $was = [$t['quote'] ?? null, $t['taxed'] ?? null, Tickets::total($t + ['quote' => null])];
+        foreach (['quote', 'taxed', 'labour', 'postage', 'value'] as $k) {
             if (!array_key_exists($k, $in)) {
                 continue;
             }
@@ -242,10 +271,20 @@ function staff_api(string $api): void {
             if (($v === null || $v < 0) && line((string) $in[$k], 20) !== '') {
                 throw new UserError(tr('Amounts must be numbers, such as 45 or 45.50.'));
             }
-            if ($k === 'quote' && $v !== ($t['quote'] ?? null)) {
-                $t['decision'] = null;
-            } // a new price needs a new answer
             $t[$k] = $v;
+        }
+        $quote = $t['quote'] ?? null;
+        $taxed = $t['taxed'] ?? null;
+        if ($taxed !== null && $taxed > (int) $quote) {
+            throw new UserError(tr('The taxed part cannot be more than the price.'));
+        }
+        // The tax is worked out when the price is set, and kept. A rate that changes later must not
+        // quietly change a price that the customer has already been given.
+        if ([$quote, $taxed] !== [$was[0], $was[1]] || !empty($in['retax'])) {
+            $t['price'] = Tax::quote($quote, $taxed);
+        }
+        if (Tickets::total($t + ['quote' => null]) !== $was[2]) {
+            $t['decision'] = null; // a new price needs a new answer
         }
     };
 
@@ -304,6 +343,7 @@ function staff_api(string $api): void {
                     throw new UserError(tr('Fill in the quoted price first, under Parts and cost.'));
                 }
                 $t['decision'] = null;
+                $t['price'] = Tax::quote($t['quote'], $t['taxed'] ?? null);
             }
             $t['status'] = $to;
             $entry = Tickets::log($t, 'stage', $note, $by, ['emailed' => null]);
@@ -497,9 +537,9 @@ function staff_api(string $api): void {
                 if ($d === '' || !is_int($p) || $p === 0 || abs($p) > Payments::MAX) {
                     throw new PayError(tr('Every line needs a description and an amount.'));
                 }
-                $lines[] = ['d' => $d, 'p' => $p];
+                $lines[] = ['d' => $d, 'p' => $p, 't' => ($x['t'] ?? true) === true];
             }
-            $pay->ask($t, $in['pid'] ?? '', $in['kind'] ?? '', $lines);
+            $pay->ask($t, $in['pid'] ?? '', $in['kind'] ?? '', $lines, $in['total'] ?? null);
         }
         $i = $pay->build($id, $in['pid'] ?? '');
         $payments(['emailed' => $i['emailed'] ? true : $pay->mailLink($t, $i)]);
@@ -533,6 +573,53 @@ function staff_api(string $api): void {
     if ($api === 'pay_check') {
         $pay->check($id, $in['pid'] ?? '');
         $payments();
+    }
+
+    /* ---- the app's own invoices ---- */
+    if (str_starts_with($api, 'inv_') && $api !== 'inv_next') {
+        $inv = ort_invoices();
+        $t = $board->get($id);
+        if (!$t) {
+            throw new UserError(tr('That ticket was not found.'), 404);
+        }
+        $n = $in['n'] ?? null;
+        $sent = null;
+        $log = fn(string $s) => $board->change($id, function (&$t) use ($s, $by) {
+            Tickets::log($t, 'system', $s, $by);
+        });
+        if ($api === 'inv_make') {
+            $before = $inv->current($id);
+            $i = $inv->make($t, $in);
+            if (!$before) {
+                $log(tr('Invoice {0} made for {1}', $i['number'], money($i['total'])));
+            }
+            $sent = !empty($in['email']) && !$i['emailed'] ? $inv->mail($t, $i) : null;
+        } elseif ($api === 'inv_cancel') {
+            $c = $inv->cancel($id, $n);
+            $log(tr('Invoice {0} cancelled by credit note {1}', $c['other'], $c['number']));
+        } elseif ($api === 'inv_paid') {
+            $i = $inv->paid($id, $n, $in['how'] ?? '', $in['on'] ?? '');
+            $log(
+                $i['state'] === 'paid'
+                    ? tr('Invoice {0} marked as paid', $i['number'])
+                    : tr('Invoice {0} marked as not paid', $i['number']),
+            );
+        } elseif ($api === 'inv_email') {
+            $i = $inv->find($id, $n);
+            if (!$i) {
+                throw new UserError(tr('That invoice was not found.'), 404);
+            }
+            if ($t['customer']['email'] === '') {
+                throw new UserError(tr('This ticket has no customer email address.'));
+            }
+            $sent = $inv->mail($t, $i);
+        } elseif ($api !== 'inv_show') {
+            throw new UserError(tr('Not found'), 404);
+        }
+        reply(
+            ['items' => $inv->forStaff($id), 'billed' => $pay->hasBill($id), 'ticket' => $board->get($id)] +
+                ($sent === null ? [] : ['emailed' => $sent]),
+        );
     }
 
     /* ---- stock ---- */
@@ -667,6 +754,10 @@ function staff_api(string $api): void {
         Auth::endAll($n);
         reply(owner_settings($pay));
     }
+    if ($api === 'inv_next') {
+        ort_invoices()->startAt($in['next'] ?? '');
+        reply(owner_settings($pay));
+    }
     $which = in_array($in['which'] ?? '', ['test', 'live'], true) ? $in['which'] : '';
     if ($api === 'pay_key' && $which) {
         Auth::confirm($by, $in['now'] ?? ''); // a different key would send customers' payments to somebody else
@@ -702,6 +793,7 @@ function owner_settings(Payments $pay): array {
         'settings' => $s,
         'users' => $users,
         'stripe' => $pay->setup(),
+        'next' => ort_invoices()->next(),
         'currencies' => array_map(fn($c) => trim($c[0]), ORT_CURRENCIES),
         'languages' => ort_languages(),
         'mail' => ort_files()->read('mail-status.json') ?? ['ts' => 0, 'error' => ''],
@@ -712,19 +804,32 @@ function owner_settings(Payments $pay): array {
 function save_settings(array $in, string $by): void {
     $n = [];
     foreach (
-        ['shop_name' => 80, 'fee_label' => 60, 'mail_host' => 200, 'mail_user' => 200, 'turnstile_site' => 100]
+        ['shop_name' => 80, 'fee_label' => 60, 'tax_id' => 60, 'mail_host' => 200, 'mail_user' => 200, 'turnstile_site' => 100]
         as $k => $max
     ) {
         if (isset($in[$k])) {
             $n[$k] = line($in[$k], $max);
         }
     }
-    foreach (['request_intro' => 3000, 'fee_note' => 3000, 'bill_note' => 3000, 'invoice_footer' => 1000] as $k => $max) {
+    foreach (
+        [
+            'request_intro' => 3000,
+            'fee_note' => 3000,
+            'bill_note' => 3000,
+            'invoice_footer' => 1000,
+            'invoice_from' => 400,
+            'invoice_pay' => 600,
+        ]
+        as $k => $max
+    ) {
         if (isset($in[$k])) {
             $n[$k] = text($in[$k], $max);
         }
     }
-    foreach (['photos_on', 'request_on', 'dash_on', 'assign_on', 'stock_on', 'stock_mail'] as $k) {
+    foreach (
+        ['photos_on', 'request_on', 'dash_on', 'assign_on', 'stock_on', 'stock_mail', 'tax_on', 'fee_taxed', 'invoice_on']
+        as $k
+    ) {
         if (isset($in[$k])) {
             $n[$k] = (bool) $in[$k];
         }
@@ -744,6 +849,8 @@ function save_settings(array $in, string $by): void {
         [
             'theme' => ['dark', 'light'],
             'proxy' => ['none', 'cloudflare'],
+            'tax_mode' => ['in', 'on'],
+            'paper' => ['a4', 'letter'],
             'mail_how' => ['php', 'smtp'],
             'mail_secure' => ['starttls', 'tls', 'none'],
             'currency' => array_keys(ORT_CURRENCIES),
@@ -789,6 +896,36 @@ function save_settings(array $in, string $by): void {
         if (!preg_match('/^[A-Z0-9]{2,6}$/D', $n['prefix'])) {
             throw new UserError(tr('Repair numbers start with 2 to 6 letters or numbers.'));
         }
+    }
+    if (isset($in['invoice_prefix'])) {
+        $n['invoice_prefix'] = line($in['invoice_prefix'], 20);
+        if (!preg_match('~^[A-Za-z0-9/_-]{0,12}$~D', $n['invoice_prefix'])) {
+            throw new UserError(tr('Invoice numbers can start with up to 12 letters, numbers and dashes.'));
+        }
+    }
+    if (is_array($in['tax_rates'] ?? null)) {
+        $n['tax_rates'] = [];
+        foreach ($in['tax_rates'] as $x) {
+            $name = line(is_array($x) ? $x['name'] ?? '' : '', 24);
+            $rate = is_array($x) ? $x['rate'] ?? '' : '';
+            if ($name === '' && ($rate === '' || $rate === null)) {
+                continue;
+            }
+            $rate = Tax::read($rate);
+            if ($name === '' || $rate === null) {
+                throw new UserError(tr('Each tax needs a name and a rate, such as VAT and 20.'));
+            }
+            $n['tax_rates'][] = ['name' => $name, 'rate' => $rate];
+        }
+        if (count($n['tax_rates']) > Tax::MOST) {
+            throw new UserError(tr('You can have up to {0} taxes.', Tax::MOST));
+        }
+    }
+    if (($n['tax_on'] ?? setting('tax_on')) && !($n['tax_rates'] ?? setting('tax_rates'))) {
+        throw new UserError(tr('Add at least one tax and its rate before you switch tax on.'));
+    }
+    if (($n['invoice_on'] ?? setting('invoice_on')) && ($n['invoice_from'] ?? setting('invoice_from')) === '') {
+        throw new UserError(tr('Fill in your business name and address first. They have to be on an invoice.'));
     }
     if (isset($in['accent'])) {
         if (!preg_match('/^#[0-9a-f]{6}$/Di', (string) $in['accent'])) {
@@ -838,8 +975,8 @@ function save_settings(array $in, string $by): void {
         }
     }
     // Changes that would outlast a borrowed login need the password: where emails link to, where
-    // alerts go, and sending the saved email password to a different server.
-    $moved = array_filter(['url', 'shop_email'], fn($k) => isset($n[$k]) && $n[$k] !== setting($k));
+    // alerts go, where invoices ask for money to be sent, and sending the saved email password to a different server.
+    $moved = array_filter(['url', 'shop_email', 'invoice_pay'], fn($k) => isset($n[$k]) && $n[$k] !== setting($k));
     $host = isset($n['mail_host']) && $n['mail_host'] !== setting('mail_host') && setting('mail_pass') !== '';
     if ($moved || ($host && !isset($n['mail_pass']))) {
         Auth::confirm($by, $in['now'] ?? '');

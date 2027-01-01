@@ -1,5 +1,23 @@
 # Changes
 
+## 1.3.0
+
+**Tax and invoices.** Both are off until an owner switches them on under **Settings**, **Invoices**, so nothing changes when you update. The new guide is [Tax and invoices](docs/invoices.md).
+
+- **Tax:** enter your own rates, such as VAT, GST, or a state and a county tax. Choose whether your prices include tax or have it added on top. It is worked out on quotes, your fee, bills and invoices, and customers always see the whole price.
+- **PDF invoices** for repairs that are not billed through Stripe, in all five languages. They have numbers without gaps, can be emailed or downloaded by the customer, and can be marked as paid. An invoice cannot be changed: cancelling one makes a credit note.
+- **A list of invoices** for owners, with totals for each month and a spreadsheet (CSV) for your accounts. It includes Stripe invoices.
+- The dashboard's **Price** is now before tax, with tax beside it.
+- Bills can start from the quoted price with one press.
+
+The app does not know tax rates or rules. Check its invoices with your accountant before you rely on them.
+
+**Moved:** the days to pay and the text at the bottom of invoices are now under **Settings**, **Invoices**. What you had there is kept.
+
+Updating: upload the new `repairs` folder as usual.
+
+If you change the code: there are new files in `lib/` (`tax.php`, `invoices.php`, `pdf.php` and the fonts) and one in `assets/`, `invoices.js`.
+
 ## 1.2.0
 
 Three new extras for busier shops. **All are off until an owner switches them on** under **Settings**, **Extras**, so nothing changes when you update.

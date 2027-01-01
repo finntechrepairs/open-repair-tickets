@@ -84,7 +84,8 @@ final class Tickets {
                 for ($i = 0; $i < 6; $i++) {
                     $id .= self::ALPHABET[random_int(0, strlen(self::ALPHABET) - 1)];
                 }
-            } while (is_file($this->files->path("tickets/$id.json")));
+                // Invoices outlive a ticket that is deleted, so its number must not be given to somebody else's repair.
+            } while (is_file($this->files->path("tickets/$id.json")) || is_file($this->files->path("invoices/$id.json")));
             $t = array_replace_recursive(
                 [
                     'id' => $id,
@@ -103,6 +104,8 @@ final class Tickets {
                     'due' => '',
                     'private_note' => '',
                     'quote' => null,
+                    'taxed' => null, // how much of the quote is taxed: null is all of it
+                    'price' => null, // the quote with its tax worked out, by the rates there were then
                     'labour' => null,
                     'postage' => null,
                     'decision' => null,
@@ -175,6 +178,13 @@ final class Tickets {
     public static function device(array $t): string {
         return trim($t['device']['type'] . ' ' . $t['device']['model']);
     }
+    /** What the customer pays for the quote: with tax, if the shop charges it. */
+    public static function total(array $t): ?int {
+        return $t['price']['total'] ?? $t['quote'];
+    }
+    public static function tax(array $t): int {
+        return $t['quote'] === null ? 0 : $t['price']['tax'] ?? 0;
+    }
     public static function cost(array $t): int {
         $sum = (int) $t['labour'] + (int) $t['postage'];
         foreach ($t['parts'] as $p) {
@@ -204,6 +214,7 @@ final class Tickets {
             ),
         );
         $open = $t['status'] === 'quote_sent' && $t['quote'] !== null && !$t['decision'];
+        $now = self::total($t);
         return [
             'id' => $t['id'],
             'device' => self::device($t),
@@ -213,7 +224,10 @@ final class Tickets {
             'quote' =>
                 $open || $t['decision']
                     ? [
-                        'amount' => $t['decision']['amount'] ?? $t['quote'],
+                        'amount' => $t['decision']['amount'] ?? $now,
+                        'taxes' => Tax::lines(
+                            $t['decision'] && $t['decision']['amount'] !== $now ? [] : $t['price']['taxes'] ?? [],
+                        ),
                         'open' => $open,
                         'decision' => $t['decision']['what'] ?? '',
                     ]

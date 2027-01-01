@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.2.0';
+const ORT_VERSION = '1.3.0';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -27,6 +27,7 @@ class UserError extends RuntimeException {
 }
 
 require __DIR__ . '/files.php';
+require __DIR__ . '/tax.php';
 require __DIR__ . '/tickets.php';
 require __DIR__ . '/guard.php';
 require __DIR__ . '/mail.php';
@@ -214,6 +215,16 @@ function ort_defaults(): array {
         'bill_note' => '',
         'invoice_footer' => '',
         'due_days' => 14,
+        'tax_on' => false,
+        'tax_mode' => 'in', // the shop's prices include tax ('in'), or it is added on top ('on')
+        'tax_rates' => [], // [name, rate in thousandths of a percent]
+        'tax_id' => '',
+        'fee_taxed' => true,
+        'invoice_on' => false,
+        'invoice_from' => '',
+        'invoice_prefix' => 'INV-',
+        'invoice_pay' => '',
+        'paper' => 'a4',
         'dash_on' => false,
         'assign_on' => false,
         'stock_on' => false,
