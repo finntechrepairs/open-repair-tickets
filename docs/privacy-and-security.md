@@ -11,6 +11,7 @@ Everything is in the data folder on your own hosting. Nothing is sent to the peo
 | Names, emails, phone numbers, device details, messages | `tickets/` | Until you delete the ticket |
 | Photos and files | `files/` | Until you delete them or the ticket |
 | What was asked for and paid | `payments/` | Until you delete the ticket |
+| Your stock, and who changed it and for which repair number | `stock.json` | The last 20 changes to each item |
 | Staff login names, and passwords in a form that cannot be read back | `users.json` | Until you remove the person |
 | Settings, including your email password | `settings.json` | Until you change them |
 | Stripe keys | `stripe.json` | Until you remove them |

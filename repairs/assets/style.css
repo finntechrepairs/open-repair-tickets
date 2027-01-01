@@ -714,6 +714,141 @@ tbody tr {
 tbody tr:hover {
   background: var(--panel);
 }
+/* ---- the dashboard and stock ---- */
+.filters {
+  display: contents;
+}
+.dash {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px;
+}
+.dash > * {
+  flex: none;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.tile {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.tile b {
+  display: block;
+  font-size: 1.7rem;
+  line-height: 1.2;
+}
+.tile span {
+  color: var(--muted);
+}
+.tile.warn b {
+  color: var(--warn);
+}
+.tile.bad b {
+  color: var(--bad);
+}
+.halves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.counts,
+.look {
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.counts li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.counts li:last-child {
+  border-bottom: 0;
+}
+.look li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.look li:last-child {
+  border-bottom: 0;
+}
+.look li:hover {
+  background: var(--raised);
+}
+.box > .scroll {
+  display: block;
+  overflow-x: auto;
+}
+.months td,
+.months th {
+  display: table-cell !important;
+  white-space: nowrap;
+}
+.months tbody tr {
+  cursor: default;
+}
+.tools {
+  padding: 12px 0;
+}
+.tools > :first-child.btn {
+  margin-inline-end: 0;
+}
+.with-btn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.box > .with-btn {
+  display: grid;
+}
+.wide {
+  grid-column: 1/-1;
+}
+.assign {
+  margin-top: 8px;
+}
+.bill-line > span {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+.hits {
+  display: flex;
+  flex-direction: column;
+}
+.hits button {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.hits button:hover {
+  background: var(--bg);
+}
 .scrim {
   position: fixed;
   inset: 0;
@@ -851,6 +986,7 @@ tbody tr:hover {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
 }
 .tabs button {
   flex: 1;
@@ -896,6 +1032,10 @@ summary {
   }
   .add-part input:first-child {
     grid-column: 1/-1;
+  }
+  .months td,
+  .months th {
+    padding-inline: 5px;
   }
   td:nth-child(4),
   th:nth-child(4) {

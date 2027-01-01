@@ -1,5 +1,19 @@
 # Changes
 
+## 1.2.0
+
+Three new extras for busier shops. **All are off until an owner switches them on** under **Settings**, **Extras**, so nothing changes when you update.
+
+- **Dashboard:** open repairs, a list of the ones that need attention, and what each of the last 12 months came to. A repair is called stuck when it has been in one stage for longer than you allow, and you set the days for each stage. Only owners see the money.
+- **Assign repairs to people:** choose who is doing each repair, and show one person's repairs on the board.
+- **Stock:** a count of your parts. Adding one to a ticket takes it off the shelf, and you are warned, by email too if you like, when one runs low. **Repair types** put a whole list of parts on a ticket at once.
+
+The figures are a guide and do not work out tax. See [Extras](docs/using.md#extras) for exactly what they add up.
+
+Existing tickets work as they are. Updating: upload the new `repairs` folder as usual.
+
+If you change the code: there are two new files in `lib/`, `stock.php` and `dash.php`, and one in `assets/`, `shop.js`.
+
 ## 1.1.2
 
 - The second way to get a repair back now starts as **Send it back to me**. It used to say "Post it back to me", which is British wording that was not clear elsewhere. The note under the value box on the request form says "send it back" too.

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the tests against a fresh, throwaway install. Needs PHP 8.1+, Python 3 and openssl.
 #   tests/run.sh             the server tests
+#   tests/run.sh extras      the dashboard, people and stock
 #   tests/run.sh attacks     attacks from the security reviews
 #   tests/run.sh browser     the same install driven in a real browser (needs: pip install playwright)
 #   ORT_PHP=8.1 tests/run.sh   the same tests on Apache with that PHP version (needs Docker)
@@ -19,7 +20,8 @@ if [ -n "$ORT_PHP" ]; then
   tr ' ' '\n' <<< "$INI" > $ORT_TEST/php.ini; echo > $ORT_TEST/ports.conf
   docker run -d --rm --name ort-test --network host -v "$R:$R:ro" -v $ORT_TEST:$ORT_TEST -v $ORT_TEST/apache.conf:/etc/apache2/sites-enabled/000-default.conf:ro -v $ORT_TEST/ports.conf:/etc/apache2/ports.conf:ro \
     -v $ORT_TEST/php.ini:/usr/local/etc/php/conf.d/test.ini:ro -e ORT_CONFIG -e ORT_STRIPE -e ORT_TURNSTILE -e ORT_CA "php:$ORT_PHP-apache" > /dev/null || exit 1
-  stop() { docker stop -t 1 ort-test > /dev/null; }; sleep 3
+  stop() { docker stop -t 1 ort-test > /dev/null; }
+  for i in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:8095/ && break; sleep 0.5; done
 else
   setsid php $(printf -- '-d %s ' $INI) -S 127.0.0.1:8095 -t ../repairs > $ORT_TEST/server.log 2>&1 & B=$!
   stop() { kill -- -$B 2> /dev/null; }

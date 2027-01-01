@@ -8,6 +8,8 @@ if (!ort_ready()) {
     exit();
 }
 need_https(1);
+require dirname(__DIR__) . '/lib/stock.php';
+require dirname(__DIR__) . '/lib/dash.php';
 require dirname(__DIR__) . '/lib/staff-api.php';
 
 $api = $_GET['api'] ?? '';
@@ -20,4 +22,9 @@ $s = setting();
 if (!$me) {
     page(tr('Log in') . ' | ' . $s['shop_name'], ['common.js', 'login.js'], ['shop' => $s['shop_name'], 'min' => Auth::MIN], 1);
 }
-page(tr('Repair tickets') . ' | ' . $s['shop_name'], ['common.js', 'staff.js', 'payments.js', 'settings.js'], staff_boot($me), 1);
+page(
+    tr('Repair tickets') . ' | ' . $s['shop_name'],
+    ['common.js', 'staff.js', 'payments.js', 'shop.js', 'settings.js'],
+    staff_boot($me),
+    1,
+);

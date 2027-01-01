@@ -29,7 +29,12 @@ const Settings = (function () {
             }
             throw e;
           }
-          if (out.language && out.language !== document.documentElement.lang) return location.reload();
+          const now_on = d.boot;
+          if (
+            (out.language && out.language !== document.documentElement.lang) ||
+            ["dash", "assign", "stock"].some((k) => BOOT[k] !== now_on[k])
+          )
+            return location.reload(); // a different language, or different buttons at the top
           Object.assign(BOOT, d.boot);
           $(".top h1 span").textContent = BOOT.shop;
           toast(tr("Saved"));
@@ -334,6 +339,22 @@ const Settings = (function () {
         }),
       ];
     },
+    Extras: () => {
+      const s = d.settings;
+      return [
+        group(tr("Extras"), {
+          dash_on: tick(
+            tr("Dashboard"),
+            s.dash_on,
+            tr("What needs attention, how much is open and, for owners only, what each month came to."),
+          ),
+          assign_on: tick(tr("Assign repairs to people"), s.assign_on, tr("Choose from the people who can log in.")),
+          stock_on: tick(tr("Stock"), s.stock_on, tr("Keep count of your parts. Adding one to a ticket takes it out of stock.")),
+          stock_mail: tick(tr("Email me when a part runs low"), s.stock_mail),
+        }),
+        s.dash_on && stuckDays(s),
+      ];
+    },
     Logins: () => [...mine(), people()],
   };
   function stageNames(s) {
@@ -364,6 +385,30 @@ const Settings = (function () {
         ),
       ),
       f,
+      save,
+    );
+  }
+  function stuckDays(s) {
+    const f = Object.entries(s.stuck).map(([k, v]) => {
+      const x = field(s.labels[k], v, { type: "number", min: 0, max: 365 });
+      x.key = k;
+      return x;
+    });
+    const save = button(
+      tr("Save"),
+      () =>
+        busy(save, async () => {
+          d = await ask("settings_save", { stuck: Object.fromEntries(f.map((x) => [x.key, x.box.value])) });
+          toast(tr("Saved"));
+          draw();
+          Staff.load();
+        }),
+      "primary",
+    );
+    return box(
+      tr("When a repair is stuck"),
+      h("p", { class: "small muted" }, tr("How many days it can stay in each stage before you are warned. 0 means never.")),
+      h("div", { class: "pair" }, f),
       save,
     );
   }
@@ -588,9 +633,11 @@ const Settings = (function () {
     Customers: tr("Customers"),
     Email: tr("Email"),
     Payments: tr("Payments"),
+    Extras: tr("Extras"),
     Logins: tr("Logins"),
   };
   function draw() {
+    if (BOOT.assign && d?.users) BOOT.people = d.users.map((u) => u.name);
     if (!BOOT.me.owner) return Staff.sidePanel(BOOT.shop, tr("Your login"), ...mine());
     page.at = pages[page.at] ? page.at : "Shop";
     const top = $(".panel-body .tabs") && page.last === page.at ? $(".panel-body").scrollTop : 0;

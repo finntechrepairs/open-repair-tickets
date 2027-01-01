@@ -33,12 +33,17 @@ function staff_boot(array $me): array {
         'returns' => $s['returns'],
         'fee' => ['label' => $s['fee_label'], 'amount' => $s['fee_amount']],
         'maxMb' => upload_limit(),
+        'dash' => $s['dash_on'],
+        'assign' => $s['assign_on'],
+        'stock' => $s['stock_on'],
+        'people' => $s['assign_on'] ? array_map('strval', array_keys(Auth::users())) : [],
     ];
 }
 /** The few facts the board and list show about a ticket. */
 function summary(array $t, array $tags): array {
     $late = $t['due'] !== '' && $t['due'] < date('Y-m-d') && !in_array($t['status'], Tickets::FINISHED, true);
     $new = array_filter(array_slice($t['history'], $t['seen']), fn($x) => $x['kind'] === 'customer');
+    $since = stage_since($t);
     return [
         'id' => $t['id'],
         'stage' => $t['status'],
@@ -55,6 +60,9 @@ function summary(array $t, array $tags): array {
         'archived' => $t['archived'],
         'decision' => $t['decision']['what'] ?? '',
         'waiting' => (bool) $new,
+        'who' => $t['who'] ?? '',
+        'since' => $since,
+        'stuck' => is_stuck($t, $since),
         'pay' => $tags[$t['id']] ?? [],
     ];
 }
@@ -65,6 +73,33 @@ function read_list($v, int $most): array {
         0,
         $most,
     );
+}
+
+/** Put parts from stock on a ticket. What is not on the shelf is added too, marked as needed. */
+function add_from_stock(array &$t, array $wanted, callable $take, string $by): void {
+    if (!setting('stock_on')) {
+        throw new UserError(tr('Stock is switched off. The owner can switch it on in Settings.'), 409);
+    }
+    if (count($t['parts']) + count($wanted) > 100) {
+        throw new UserError(tr('A ticket can have up to 100 parts.'));
+    }
+    $items = array_map(fn($w) => ort_stock()->item($w['item']), $wanted);
+    if (in_array(null, $items, true)) {
+        throw new UserError(tr('That item is not in your stock.'), 404);
+    }
+    foreach ($wanted as $k => $w) {
+        $got = $take($w['item'], $w['qty']);
+        $t['parts'][] = [
+            'id' => bin2hex(random_bytes(6)),
+            'name' => $items[$k]['name'],
+            'cost' => $items[$k]['cost'],
+            'qty' => $w['qty'],
+            'state' => $got === $w['qty'] ? 'received' : 'needed',
+            'stock' => $w['item'],
+            'taken' => $got,
+        ];
+        Tickets::log($t, 'part', tr('Part added from stock: {0}', $items[$k]['name']), $by);
+    }
 }
 
 function staff_api(string $api): void {
@@ -122,6 +157,18 @@ function staff_api(string $api): void {
         }
         reply(['ticket' => $t]);
     }
+    if ($api === 'stock') {
+        reply(setting('stock_on') ? ort_stock()->lists() : ['items' => [], 'types' => []]);
+    }
+    if ($api === 'stock_log') {
+        reply(['log' => ort_stock()->log($_GET['item'] ?? '')]);
+    }
+    if ($api === 'months') {
+        if ($me['role'] !== 'owner') {
+            throw new UserError(tr('Only the owner can do that.'), 403);
+        }
+        reply(month_figures());
+    }
     if ($api === 'file') {
         $t = $board->get($_GET['id'] ?? '');
         foreach ($t['files'] ?? [] as $f) {
@@ -176,6 +223,14 @@ function staff_api(string $api): void {
         if (isset($in['priority'], Tickets::PRIORITIES[$in['priority']])) {
             $t['priority'] = $in['priority'];
         }
+        if (isset($in['who']) && setting('assign_on')) {
+            $w = line($in['who'], 60);
+            // Somebody whose login has been removed can stay on a ticket, but cannot be put on one.
+            if ($w !== '' && $w !== ($t['who'] ?? '') && !isset(Auth::users()[$w])) {
+                throw new UserError(tr('There is no login with that name.'), 404);
+            }
+            $t['who'] = $w;
+        }
         if (isset($in['due'])) {
             $t['due'] = preg_match('/^\d{4}-\d\d-\d\d$/D', (string) $in['due']) ? $in['due'] : '';
         }
@@ -211,11 +266,16 @@ function staff_api(string $api): void {
             'ticket' => $board->change($id, function (&$t) use ($details, $by) {
                 $b = $t;
                 $details($t);
-                if (
-                    $b !== $t &&
-                    array_diff_key($b, ['priority' => 1, 'private_note' => 1]) !==
-                        array_diff_key($t, ['priority' => 1, 'private_note' => 1])
-                ) {
+                if (($b['who'] ?? '') !== ($t['who'] ?? '')) {
+                    Tickets::log(
+                        $t,
+                        'system',
+                        $t['who'] === '' ? tr('No longer assigned to anybody') : tr('Assigned to {0}', $t['who']),
+                        $by,
+                    );
+                }
+                $quiet = ['priority' => 1, 'private_note' => 1, 'who' => 1, 'history' => 1];
+                if (array_diff_key($b, $quiet) !== array_diff_key($t, $quiet)) {
                     Tickets::log($t, 'system', tr('Details updated'), $by);
                 }
             }),
@@ -273,7 +333,7 @@ function staff_api(string $api): void {
     }
     if ($api === 'part') {
         reply([
-            'ticket' => $board->change($id, function (&$t) use ($in, $by) {
+            'ticket' => change_with_stock($id, $by, function (&$t, callable $take) use ($in, $by) {
                 $n = null;
                 foreach ($t['parts'] as $k => $p) {
                     if ($p['id'] === ($in['part'] ?? '')) {
@@ -282,12 +342,25 @@ function staff_api(string $api): void {
                 }
                 if (!empty($in['remove'])) {
                     if ($n !== null) {
-                        Tickets::log($t, 'part', tr('Part removed: {0}', $t['parts'][$n]['name']), $by);
+                        $p = $t['parts'][$n];
+                        Tickets::log($t, 'part', tr('Part removed: {0}', $p['name']), $by);
                         array_splice($t['parts'], $n, 1);
+                        if (!empty($in['restock']) && !empty($p['taken'])) {
+                            $take($p['stock'], -$p['taken']);
+                        }
                     }
                     return;
                 }
                 if ($n === null) {
+                    if (!empty($in['stock'])) {
+                        add_from_stock(
+                            $t,
+                            [['item' => $in['stock'], 'qty' => max(1, min(999, (int) ($in['qty'] ?? 1)))]],
+                            $take,
+                            $by,
+                        );
+                        return;
+                    }
                     if (count($t['parts']) >= 100) {
                         throw new UserError(tr('This ticket already has 100 parts.'));
                     }
@@ -324,6 +397,32 @@ function staff_api(string $api): void {
                 if ($new) {
                     Tickets::log($t, 'part', tr('Part added: {0}', $p['name']), $by);
                 }
+                // Last, when nothing above can refuse the change any more.
+                if (!empty($p['stock'])) {
+                    if ($p['taken'] > $p['qty']) {
+                        $p['taken'] += $take($p['stock'], $p['qty'] - $p['taken']);
+                    } elseif (!empty($in['take'])) {
+                        $p['taken'] += $take($p['stock'], $p['qty'] - $p['taken']);
+                        if ($p['taken'] === $p['qty'] && in_array($p['state'], ['needed', 'ordered'], true)) {
+                            $p['state'] = 'received';
+                        }
+                    }
+                }
+            }),
+        ]);
+    }
+    // All the parts of a repair type at once.
+    if ($api === 'part_type') {
+        $type = setting('stock_on') ? ort_stock()->type($in['type'] ?? '') : null;
+        if (!$type) {
+            throw new UserError(tr('That repair type was not found.'), 404);
+        }
+        if (!$type['parts']) {
+            throw new UserError(tr('That repair type has no parts.'));
+        }
+        reply([
+            'ticket' => change_with_stock($id, $by, function (&$t, callable $take) use ($type, $by) {
+                add_from_stock($t, $type['parts'], $take, $by);
             }),
         ]);
     }
@@ -434,6 +533,35 @@ function staff_api(string $api): void {
     if ($api === 'pay_check') {
         $pay->check($id, $in['pid'] ?? '');
         $payments();
+    }
+
+    /* ---- stock ---- */
+    if (str_starts_with($api, 'stock_')) {
+        if (!setting('stock_on')) {
+            throw new UserError(tr('Stock is switched off. The owner can switch it on in Settings.'), 409);
+        }
+        $stock = ort_stock();
+        $made = '';
+        if ($api === 'stock_save') {
+            $made = $stock->save($in, $by);
+        } elseif ($api === 'stock_add') {
+            $stock->add($in['item'] ?? '', $in['n'] ?? '', $by);
+        } elseif ($api === 'stock_count') {
+            $stock->setCount($in['item'] ?? '', $in['n'] ?? '', $by);
+        } elseif ($api === 'stock_type') {
+            $made = $stock->saveType($in);
+        } elseif ($api === 'stock_type_remove') {
+            $stock->removeType($in['type'] ?? '');
+        } elseif ($api === 'stock_remove') {
+            if ($me['role'] !== 'owner') {
+                throw new UserError(tr('Only the owner can do that.'), 403);
+            }
+            $stock->remove($in['item'] ?? '');
+        } else {
+            throw new UserError(tr('Not found'), 404);
+        }
+        $stock->alert();
+        reply(['made' => $made] + $stock->lists());
     }
 
     /* ---- your own login ---- */
@@ -596,7 +724,7 @@ function save_settings(array $in, string $by): void {
             $n[$k] = text($in[$k], $max);
         }
     }
-    foreach (['photos_on', 'request_on'] as $k) {
+    foreach (['photos_on', 'request_on', 'dash_on', 'assign_on', 'stock_on', 'stock_mail'] as $k) {
         if (isset($in[$k])) {
             $n[$k] = (bool) $in[$k];
         }
@@ -701,6 +829,12 @@ function save_settings(array $in, string $by): void {
     if (is_array($in['labels'] ?? null)) {
         foreach (Tickets::stages() as $k => $was) {
             $n['labels'][$k] = line($in['labels'][$k] ?? '', 30) ?: $was;
+        }
+    }
+    if (is_array($in['stuck'] ?? null)) {
+        foreach (ort_defaults()['stuck'] as $k => $was) {
+            $v = $in['stuck'][$k] ?? setting('stuck')[$k];
+            $n['stuck'][$k] = is_numeric($v) ? max(0, min(365, (int) $v)) : 0;
         }
     }
     // Changes that would outlast a borrowed login need the password: where emails link to, where

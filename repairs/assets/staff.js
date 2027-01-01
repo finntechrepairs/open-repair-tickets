@@ -5,7 +5,7 @@ const Staff = (function () {
   let tickets = [],
     open = null,
     view = "board";
-  const show = { q: "", finished: false, late: false, archived: false, priority: "" };
+  const show = { q: "", finished: false, late: false, archived: false, priority: "", who: null };
   const main = h("main", { class: "stage-area" }),
     panel = h("div");
   const finished = (s) => BOOT.finished.includes(s);
@@ -14,7 +14,9 @@ const Staff = (function () {
   /* ---- loading ---- */
   async function load() {
     try {
-      tickets = (await ask("list")).tickets;
+      const list = ask("list");
+      if (BOOT.stock || view === "dash") await Shop.fresh(view);
+      tickets = (await list).tickets;
       draw();
     } catch (e) {
       if (e.kind === "login") return location.reload();
@@ -45,6 +47,7 @@ const Staff = (function () {
         (show.finished || show.archived || q || !finished(t.stage)) &&
         (!show.late || t.late) &&
         (!show.priority || t.priority === show.priority) &&
+        (show.who === null || t.who === show.who) &&
         (!q || (t.id + " " + t.name + " " + t.device + " " + t.fault).toLowerCase().includes(q)),
     );
   }
@@ -66,23 +69,31 @@ const Staff = (function () {
           (t.late ? tr("Late:") + " " : tr("Due") + " ") + dayMonth(t.due),
         ),
       ...t.pay.map(([text, paid]) => h("span", { class: "tag " + (paid ? "good" : "warn") }, text)),
+      t.stuck && h("span", { class: "tag warn" }, tr("Stuck")),
+      BOOT.assign && t.who && h("span", { class: "tag" }, t.who),
       t.parts > 0 && h("span", { class: "tag" }, t.parts === 1 ? tr("1 part") : tr("{0} parts", t.parts)),
       t.files > 0 && h("span", { class: "tag" }, t.files === 1 ? tr("1 file") : tr("{0} files", t.files)),
     ];
   }
   function draw() {
-    const list = visible(),
+    const shop = view === "dash" || view === "stock";
+    filters.hidden = shop;
+    const list = shop ? [] : visible(),
       late = tickets.filter((t) => t.late && !t.archived).length;
     $("#count").textContent = tr("{0} open", tickets.filter((t) => !t.archived && !finished(t.stage)).length);
     $("#late").textContent = tr("Late {0}", late);
     $("#late").hidden = !late && !show.late;
     const at = main.firstChild && [main.firstChild.scrollLeft, main.firstChild.scrollTop];
     empty(main).append(
-      !tickets.length
-        ? h("p", { class: "blank" }, tr("No tickets yet. Press New ticket to add your first repair."))
-        : view === "list" || show.archived
-          ? table(list)
-          : board(list),
+      view === "dash"
+        ? Shop.dashboard(tickets)
+        : view === "stock"
+          ? Shop.shelf(show.q)
+          : !tickets.length
+            ? h("p", { class: "blank" }, tr("No tickets yet. Press New ticket to add your first repair."))
+            : view === "list" || show.archived
+              ? table(list)
+              : board(list),
     );
     if (at) main.firstChild.scrollTo(at[0], at[1]);
   }
@@ -313,10 +324,20 @@ const Staff = (function () {
     );
     stage.value = t.status;
     prio.value = t.priority;
+    // Somebody whose login has been removed stays in the list while the ticket is still theirs.
+    const names = [...new Set([...BOOT.people, t.who || ""])].filter(Boolean);
+    const who = h(
+      "select",
+      { "aria-label": tr("Assigned to"), onchange: () => act(who, "save", { who: who.value }, tr("Saved")) },
+      h("option", { value: "" }, tr("Not assigned to anybody")),
+      names.map((n) => h("option", { value: n }, n === BOOT.me.name ? tr("Assigned to you") : tr("Assigned to {0}", n))),
+    );
+    who.value = t.who || "";
     return h(
       "div",
       null,
       h("div", { class: "row pair" }, stage, prio),
+      BOOT.assign && h("div", { class: "assign" }, who),
       h("div", { id: "move" }),
       t.decision &&
         h(
@@ -458,14 +479,51 @@ const Staff = (function () {
         Object.entries(BOOT.partStates).map(([k, v]) => h("option", { value: k, selected: k === p.state }, v)),
       );
       state.value = p.state;
-      return h(
+      const row = h(
         "div",
         { class: "part" },
         h("b", null, p.name + (p.qty > 1 ? " x" + p.qty : "")),
         h("span", null, money(p.cost * p.qty)),
         state,
-        button(tr("Remove"), (e) => act(e.target, "part", { part: p.id, remove: true }), "small"),
+        button(
+          tr("Remove"),
+          (e) => {
+            if (!BOOT.stock || !p.taken) return act(e.target, "part", { part: p.id, remove: true });
+            const gone = (restock) => (x) => act(x.target, "part", { part: p.id, remove: true, restock });
+            row.replaceChildren(
+              h(
+                "div",
+                { class: "ask wide" },
+                h("b", null, tr("Remove {0}?", p.name)),
+                h("p", { class: "small muted" }, tr("{0} came out of your stock for this repair.", p.taken)),
+                h(
+                  "div",
+                  { class: "row" },
+                  button(tr("Put back in stock"), gone(true), "small primary"),
+                  button(tr("It was used or broken"), gone(false), "small"),
+                  button(tr("Cancel"), () => drawTicket(true), "small"),
+                ),
+              ),
+            );
+          },
+          "small",
+        ),
+        BOOT.stock &&
+          p.stock &&
+          h(
+            "div",
+            { class: "row wide" },
+            h(
+              "span",
+              { class: "small " + (p.taken < p.qty ? "warn-text" : "muted") },
+              tr("{0} of {1} taken from stock", p.taken, p.qty),
+            ),
+            p.taken < p.qty &&
+              Shop.left(p.stock) > 0 &&
+              button(tr("Take the rest"), (e) => act(e.target, "part", { part: p.id, take: true }), "small"),
+          ),
       );
+      return row;
     });
     const name = h("input", { placeholder: tr("Part name"), "aria-label": tr("Part name"), required: true, maxlength: 160 }),
       cost = h("input", { placeholder: tr("Cost each"), "aria-label": tr("Cost each"), inputmode: "decimal" }),
@@ -492,6 +550,7 @@ const Staff = (function () {
     return box(
       tr("Parts and cost"),
       ...parts,
+      BOOT.stock && Shop.picker(act),
       form,
       h("div", { class: "pair" }, labour, post),
       quote,
@@ -711,29 +770,42 @@ const Staff = (function () {
       text,
     );
   const views = [
+    BOOT.dash && ["dash", tr("Dashboard")],
     ["board", tr("Board")],
     ["list", tr("List")],
-  ].map(([k, v]) =>
-    h(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": String(k === view),
-        onclick: () => {
-          view = k;
-          views.forEach((b, i) => b.setAttribute("aria-pressed", String((i === 0) === (k === "board"))));
-          draw();
+    BOOT.stock && ["stock", tr("Stock")],
+  ]
+    .filter(Boolean)
+    .map(([k, v]) =>
+      h(
+        "button",
+        {
+          type: "button",
+          "data-view": k,
+          "aria-pressed": String(k === view),
+          onclick: () => {
+            look(k);
+            draw();
+            if (k === "dash" || k === "stock") load();
+          },
         },
-      },
-      v,
-    ),
-  );
+        v,
+      ),
+    );
+  /** Change what the page shows. */
+  function look(k) {
+    view = k;
+    views.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === k)));
+    search.placeholder = k === "stock" ? tr("Search stock") : tr("Search repairs");
+    search.setAttribute("aria-label", search.placeholder);
+  }
   const search = h("input", {
     type: "search",
     placeholder: tr("Search repairs"),
     "aria-label": tr("Search repairs"),
     oninput: () => {
       show.q = search.value.trim();
+      if (show.q && view === "dash") look("list"); // the dashboard has nothing to search
       draw();
     },
   });
@@ -751,6 +823,29 @@ const Staff = (function () {
       .reverse()
       .map(([k, v]) => h("option", { value: k }, v)),
   );
+  const whose = h(
+    "select",
+    {
+      "aria-label": tr("Show by person"),
+      onchange: () => {
+        show.who = whose.value === "*" ? null : whose.value;
+        draw();
+      },
+    },
+    h("option", { value: "*" }, tr("Anybody")),
+    h("option", { value: "" }, tr("Nobody yet")),
+    BOOT.people.map((n) => h("option", { value: n }, n === BOOT.me.name ? tr("{0} (you)", n) : n)),
+  );
+  whose.value = "*";
+  const filters = h(
+    "span",
+    { class: "filters" },
+    chip("late", tr("Late"), () => (show.late = !show.late)),
+    chip("fin", tr("Finished"), () => (show.finished = !show.finished)),
+    chip("arc", tr("Archived"), () => (show.archived = !show.archived)),
+    prio,
+    BOOT.assign && whose,
+  );
   document.body.classList.add("staff");
   document.body.append(
     h(
@@ -762,16 +857,7 @@ const Staff = (function () {
       button(tr("Settings"), () => Settings.open()),
       button(tr("Log out"), logOut, "logout"),
     ),
-    h(
-      "div",
-      { class: "bar" },
-      h("div", { class: "seg" }, views),
-      h("span", { id: "count", class: "muted" }),
-      chip("late", tr("Late"), () => (show.late = !show.late)),
-      chip("fin", tr("Finished"), () => (show.finished = !show.finished)),
-      chip("arc", tr("Archived"), () => (show.archived = !show.archived)),
-      prio,
-    ),
+    h("div", { class: "bar" }, h("div", { class: "seg" }, views), h("span", { id: "count", class: "muted" }), filters),
     main,
     panel,
   );
@@ -800,5 +886,5 @@ const Staff = (function () {
     sweep();
     document.addEventListener("visibilitychange", refresh);
   });
-  return { load, sidePanel, box, close, logOut };
+  return { load, draw, openTicket, sidePanel, box, close, logOut };
 })();

@@ -55,6 +55,63 @@ You can add photos, PDFs, text and zip files. Customers never see the files you 
 
 To delete a ticket with its messages and photos, archive it first, then press **Delete for good**. Only an owner can do this, and it cannot be undone.
 
+## Extras
+
+Three parts of the app are off until an owner ticks them under **Settings**, **Extras**. Switching one off again hides it and keeps what is in it.
+
+### The dashboard
+
+![The dashboard: how many repairs are open, which need attention, and the figures for each month](images/dashboard.png)
+
+**Needs attention** lists open repairs that are waiting for you, urgent ones first:
+
+- **New from customer:** they have written, sent a photo or answered a quote
+- **Late:** the date on the ticket has passed
+- **Quote approved, not started** and **Quote declined:** the customer has answered, and the ticket is still at the quote stage
+- **Stuck:** it has been in the same stage for too long
+
+You choose how long is too long for each stage, under **Settings**, **Extras**. A new shop starts with 3 days for Received and Diagnosing, 5 for In progress, 7 for Quote sent, and 14 for Awaiting parts and Ready. Only moving a ticket to another stage starts the count again. A note does not.
+
+**Month by month** is shown to owners only, for the last 12 months:
+
+| Column | What it adds up |
+|---|---|
+| Completed | Repairs moved to Completed that month, if they are still there |
+| Price | The quoted price on those tickets |
+| Costs | Their parts, labour and postage |
+| Left over | Price less costs |
+| Card payments | Payments through Stripe that month, less anything refunded since. Disputed payments are left out |
+
+Before you rely on it:
+
+- **It is a guide, not your accounts.** It does not work out tax, and it knows nothing about rent, tools or cash.
+- If you charged something other than the quote, change the quoted price on the ticket.
+- Don't add card payments to the price. They are usually for the same repairs.
+- A ticket you delete for good leaves the figures too.
+
+### Assigning repairs
+
+Open a ticket and choose a person under the stage. Their name shows on the card, and you can show one person's repairs with the menu at the top of the board. The app does not tell them, and customers never see it.
+
+If you remove somebody's login, their repairs keep their name until you choose someone else.
+
+### Stock
+
+Press **Stock**, then **Add an item**. Give it a name, what it costs you, how many you have, and how many are left when you want a warning.
+
+On a ticket, under **Parts and cost**, search your stock and press an item. It goes on the ticket at its cost and comes off the shelf.
+
+- **Not enough on the shelf?** The ticket takes what there is, and the part shows as Needed. When more arrive, press **Take the rest** on the ticket.
+- **Taking a part off a ticket** asks whether to put it back in stock, or whether it was used or broken.
+- **More have arrived** adds to the count. **I have counted them** corrects it. The last 20 changes to each item are listed, with who made them and for which ticket.
+- Cancelling, archiving or deleting a ticket does not put its parts back. Take them off the ticket first if you still have them.
+
+When an item drops to your warning level it is marked **Low**, and the shop gets one email. Untick **Email me when a part runs low** to stop the emails.
+
+**Repair types** are lists of parts that go together, such as a screen and its adhesive. Add the repair type to a ticket and all its parts go on at once.
+
+The list holds up to 2,000 items.
+
 ## Logins
 
 Under **Settings**, **Logins**, an owner can add other people. You are asked for your own password when you do.
@@ -63,6 +120,8 @@ Under **Settings**, **Logins**, an owner can add other people. You are asked for
 |---|---|---|
 | Tickets, messages, files | Yes | Yes |
 | Ask for card payments and cancel them | Yes | Yes |
+| Stock: add, count and use | Yes | Yes |
+| Month by month figures, deleting stock items | No | Yes |
 | Settings, Stripe keys, logins, deleting for good | No | Yes |
 
 Give each person their own login. The history shows who did what, and you can remove one person without changing anyone else's password.

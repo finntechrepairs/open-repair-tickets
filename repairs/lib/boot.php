@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.1.2';
+const ORT_VERSION = '1.2.0';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -214,6 +214,19 @@ function ort_defaults(): array {
         'bill_note' => '',
         'invoice_footer' => '',
         'due_days' => 14,
+        'dash_on' => false,
+        'assign_on' => false,
+        'stock_on' => false,
+        'stock_mail' => true,
+        // Days in a stage before the dashboard says a repair is stuck. 0 is never.
+        'stuck' => [
+            'received' => 3,
+            'diagnosing' => 3,
+            'quote_sent' => 7,
+            'awaiting_parts' => 14,
+            'in_progress' => 5,
+            'ready' => 14,
+        ],
         'secret' => '',
     ];
 }
@@ -223,6 +236,7 @@ function setting(?string $key = null, bool $fresh = false) {
     if ($s === null || $fresh) {
         $s = (ort_ready() ? ort_files()->read('settings.json') ?? [] : []) + ort_defaults();
         $s['labels'] += Tickets::STAGES;
+        $s['stuck'] += ort_defaults()['stuck'];
         @date_default_timezone_set($s['timezone']) || date_default_timezone_set('UTC');
     }
     return $key === null ? $s : $s[$key];

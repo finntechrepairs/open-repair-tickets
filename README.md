@@ -15,6 +15,7 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - Your own currency, from a list of 22: pounds, euros, dollars and more
 - In English, Spanish, French, German or Arabic, for you and your customers
 - Logins for staff, with optional two-step login
+- **Extras you can switch on:** a dashboard of what needs attention and what each month came to, repairs assigned to people, and stock with low-stock warnings
 
 **For your customers**
 
@@ -55,7 +56,7 @@ The [install guide](docs/install.md) goes through each step.
 | Guide | What is in it |
 |---|---|
 | [Installing](docs/install.md) | Shared hosting, your own server, moving, updating |
-| [Using it](docs/using.md) | Tickets, quotes, messages, staff logins |
+| [Using it](docs/using.md) | Tickets, quotes, messages, the dashboard, stock, staff logins |
 | [Email](docs/email.md) | Getting emails to arrive |
 | [Card payments](docs/stripe.md) | Connecting Stripe, testing, refunds |
 | [Making it yours](docs/customising.md) | Colours, stage names, the request form, changing the code |

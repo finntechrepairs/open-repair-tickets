@@ -28,6 +28,7 @@ Then open `http://localhost:8000/setup/`. https is not needed on `localhost`.
 | `lib/files.php`, `lib/tickets.php` | Reading and writing the data folder |
 | `lib/guard.php` | Limits, spam check, logins |
 | `lib/pay.php` | Everything to do with Stripe |
+| `lib/stock.php`, `lib/dash.php` | Stock, and what the dashboard adds up |
 | `assets/common.js` | Helpers every page uses |
 | `assets/lang/` | The wording in each language other than English |
 
@@ -35,7 +36,7 @@ Some rules keep it safe and simple:
 
 - **No other libraries and no build step.** Anyone should be able to edit a file and see the change.
 - **Money is a whole number** of pennies or cents, never a decimal.
-- **Change data only inside `Tickets::change()` or `Files::change()`.** They stop two people overwriting each other.
+- **Change data only inside `Tickets::change()` or `Files::change()`.** They stop two people overwriting each other. When a change touches both a ticket and the stock, use `change_with_stock()`, which puts the stock back if the ticket cannot be saved.
 - **Customers see only what `Tickets::forCustomer()` lists.** A new field stays private until it is added there.
 - **Add text to pages with `h()`**, which never treats it as HTML.
 - **Wrap wording in `tr("...")`**, in PHP and in JavaScript, so that it can be translated. Write a whole sentence with `{0}`, `{1}` where a name or number goes, such as `tr("Moved to {0}", stage)`. Do not join pieces of a sentence together, because other languages order them differently. Then add the new wording to each file in `assets/lang/`. `python3 tests/test_languages.py` lists anything missing.
@@ -48,6 +49,7 @@ You need Python 3 and `openssl`. No accounts are used: Stripe, Turnstile and the
 
 ```bash
 tests/run.sh                 # the server
+tests/run.sh extras          # the dashboard, people and stock
 tests/run.sh attacks         # attacks from the security reviews
 tests/run.sh browser         # a real browser (pip install playwright, then playwright install chromium)
 python3 tests/test_languages.py   # the language files (no server needed)

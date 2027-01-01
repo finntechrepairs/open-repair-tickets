@@ -99,6 +99,7 @@ final class Tickets {
                     'return' => '',
                     'status' => 'received',
                     'priority' => 'normal',
+                    'who' => '',
                     'due' => '',
                     'private_note' => '',
                     'quote' => null,

@@ -57,6 +57,8 @@ for f in [
     'lib/mail.php',
     'lib/files.php',
     'lib/tickets.php',
+    'lib/stock.php',
+    'lib/dash.php',
 ]:
     r = http(f'{BASE}/{f}')
     check(f'{f} shows nothing', r[0] in (403, 404) and '<?php' not in r[1]['raw'] and 'function' not in r[1]['raw'], r)
