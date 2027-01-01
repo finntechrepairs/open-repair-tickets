@@ -373,6 +373,7 @@ const Invoices = (function () {
         "primary",
       );
       empty(list).append(
+        spain(),
         h("p", { class: "small muted" }, tr("Check every line. This is what the customer sees.")),
         name,
         address,
@@ -513,5 +514,25 @@ const Invoices = (function () {
       ),
     );
   }
-  return { work, workQuote, includes, taxName, editor, draw, again: () => refresh?.(), made: () => made, books, list };
+  /** A warning for shops in Spain, or nothing. */
+  const spain = () =>
+    BOOT.spain
+      ? h(
+          "p",
+          { class: "banner warn", id: "spain" },
+          tr(
+            "Your time zone is in Spain. This app does not meet Spain's rules for invoicing software (VERI*FACTU), which businesses there must follow before 6 October 2028. Plan to make your invoices another way.",
+          ) + " ",
+          h(
+            "a",
+            {
+              href: "https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu.html",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            tr("What the tax agency says"),
+          ),
+        )
+      : "";
+  return { work, workQuote, includes, taxName, editor, draw, again: () => refresh?.(), made: () => made, books, list, spain };
 })();

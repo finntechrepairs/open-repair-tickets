@@ -41,6 +41,8 @@ function staff_boot(array $me): array {
         'dash' => $s['dash_on'],
         'assign' => $s['assign_on'],
         'stock' => $s['stock_on'],
+        // Spain has rules for invoicing software that this app does not meet, so shops there are warned.
+        'spain' => in_array($s['timezone'], ['Europe/Madrid', 'Atlantic/Canary', 'Africa/Ceuta'], true),
         'book' => book_boot() + ['length' => $s['book_length'], 'places' => $s['book_places']],
         'people' => $s['assign_on'] ? array_map('strval', array_keys(Auth::users())) : [],
     ];

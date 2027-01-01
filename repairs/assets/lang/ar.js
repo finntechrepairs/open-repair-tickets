@@ -1090,5 +1090,7 @@ var ORT_LANG = {
 "Fill in when you are open on at least one day.": "حدد ساعات العمل ليوم واحد على الأقل.",
 "Say what happens to the fee if somebody cancels. Customers see this before they pay.": "اذكر ماذا يحدث للرسوم إذا ألغى أحدهم الموعد. يرى العملاء هذا قبل الدفع.",
 "We are no longer holding that time": "لم نعد نحتفظ بهذا الموعد",
-"You don't need to pay, and you have not been charged. You can choose another time on your repair page.": "ليس عليك الدفع، ولم يُخصم منك أي مبلغ. يمكنك اختيار موعد آخر في صفحة إصلاحك."
+"You don't need to pay, and you have not been charged. You can choose another time on your repair page.": "ليس عليك الدفع، ولم يُخصم منك أي مبلغ. يمكنك اختيار موعد آخر في صفحة إصلاحك.",
+"Your time zone is in Spain. This app does not meet Spain's rules for invoicing software (VERI*FACTU), which businesses there must follow before 6 October 2028. Plan to make your invoices another way.": "منطقتك الزمنية في إسبانيا. لا يستوفي هذا التطبيق القواعد الإسبانية لبرامج الفوترة (VERI*FACTU)، التي يجب على الشركات هناك الالتزام بها قبل 6 أكتوبر 2028. خطط لإصدار فواتيرك بطريقة أخرى.",
+"What the tax agency says": "ما تقوله مصلحة الضرائب"
 };

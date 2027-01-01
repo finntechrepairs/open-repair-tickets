@@ -1089,5 +1089,7 @@ var ORT_LANG = {
 "Fill in when you are open on at least one day.": "Indica cuándo abres al menos un día.",
 "Say what happens to the fee if somebody cancels. Customers see this before they pay.": "Di qué pasa con la tarifa si alguien cancela. Los clientes lo ven antes de pagar.",
 "We are no longer holding that time": "Ya no te guardamos esa hora",
-"You don't need to pay, and you have not been charged. You can choose another time on your repair page.": "No tienes que pagar y no se te ha cobrado nada. Puedes elegir otra hora en la página de tu reparación."
+"You don't need to pay, and you have not been charged. You can choose another time on your repair page.": "No tienes que pagar y no se te ha cobrado nada. Puedes elegir otra hora en la página de tu reparación.",
+"Your time zone is in Spain. This app does not meet Spain's rules for invoicing software (VERI*FACTU), which businesses there must follow before 6 October 2028. Plan to make your invoices another way.": "Tu zona horaria está en España. Esta aplicación no cumple las normas españolas para los programas de facturación (VERI*FACTU), que las empresas de allí deben cumplir antes del 6 de octubre de 2028. Prevé hacer tus facturas de otra forma.",
+"What the tax agency says": "Lo que dice la Agencia Tributaria"
 };

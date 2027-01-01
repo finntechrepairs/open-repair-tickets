@@ -382,6 +382,7 @@ const Settings = (function () {
             ),
           ],
         ),
+        Invoices.spain(),
         group(
           tr("Your own invoices"),
           {

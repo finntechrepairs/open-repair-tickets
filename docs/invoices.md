@@ -93,6 +93,10 @@ What an invoice from this app shows: your name, address and tax number, the cust
 
 **Prices that include tax:** several of these countries ask for the price of each item without tax. Invoices from this app show that only when tax is added on top. When your prices include tax, each line shows the price with tax in it, and the amount before tax is given once, for the whole invoice. If your customers are businesses that claim the tax back, adding tax on top is the safer choice.
 
+### If your shop is in Spain
+
+When your time zone under **Settings**, **Shop** is in Spain, the app warns you under **Settings**, **Invoices** and each time you make an invoice. It goes by the time zone only, so shops elsewhere that use the Spanish wording are not warned. Nothing is blocked: tickets, quotes, bookings and Stripe bills are not part of this, and it is for you to decide, with your adviser, how to make your invoices.
+
 ### Everywhere
 
 - **Deleting a ticket keeps its invoices,** because most places make you keep them for some years. When you no longer have to, delete the file with the repair's number from `invoices/` in your data folder.

@@ -1,5 +1,10 @@
 # Changes
 
+## 1.4.1
+
+- **Shops in Spain are warned** that the app does not meet Spain's rules for invoicing software (VERI\*FACTU), under **Settings**, **Invoices** and when making an invoice. It goes by the shop's time zone, and nothing is blocked.
+- The invoices guide now lists [what six countries ask an invoice to show](docs/invoices.md#the-rules-in-six-countries).
+
 ## 1.4.0
 
 **Bookings.** Off until an owner switches them on under **Settings**, **Bookings**, so nothing changes when you update. The new guide is [Bookings](docs/bookings.md).

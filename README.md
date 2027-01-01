@@ -91,6 +91,7 @@ The [install guide](docs/install.md) goes through each step.
 ## Good to know
 
 - It is made for one shop. In testing the board opened quickly with 2,000 tickets.
+- **In Spain,** it does not meet the rules for invoicing software (VERI\*FACTU), and warns shops there. See [the rules in six countries](docs/invoices.md#the-rules-in-six-countries).
 - It does not know tax rates or rules. You enter your own rates, and should [check its invoices fit the law where you are](docs/invoices.md).
 - It comes in English, Spanish, French, German and Arabic. Only the English was written by a person: the other four are machine translations that no native speaker has checked yet, so [corrections are welcome](docs/customising.md#language). The guides are in English.
 - Take regular backups. They are yours to make: [how to back up](docs/privacy-and-security.md#backups).

@@ -544,6 +544,15 @@ r = make(new(), [line(f'Part {k} ' + 'x' * (k % 5) * 40, 100) for k in range(40)
 w = words(pdf(r[1]['ticket']['id'], r[1]['items'][0]['n'])[1]['bytes'])
 check('a long one goes over several pages', 'Page 1 of 5' in w and 'Page 5 of 5' in w, [x for x in w if x.startswith('Page')])
 
+# --- a shop in Spain is warned, as the app does not meet the rules for invoicing software there
+check('no warning about Spain elsewhere', me.boot()['spain'] is False)
+for zone in ['Europe/Madrid', 'Atlantic/Canary', 'Africa/Ceuta']:
+    S(timezone=zone)
+    check(f'a shop in {zone} is warned', me.boot()['spain'] is True)
+S(timezone='America/Mexico_City', language='es')
+check('a Spanish-speaking shop outside Spain is not', me.boot()['spain'] is False)
+S(timezone='Europe/London', language='en')
+
 log = open(DIR + '/php.log').read() if os.path.exists(DIR + '/php.log') else ''
 check('no PHP errors', not re.search(r'PHP (Fatal|Warning|Deprecated|Notice|Parse)|TypeError|Undefined', log), log[-1500:])
 print('\nfailed:', client.failed)
