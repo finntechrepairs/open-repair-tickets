@@ -41,11 +41,12 @@ function staff_boot(array $me): array {
         'dash' => $s['dash_on'],
         'assign' => $s['assign_on'],
         'stock' => $s['stock_on'],
+        'book' => book_boot() + ['length' => $s['book_length'], 'places' => $s['book_places']],
         'people' => $s['assign_on'] ? array_map('strval', array_keys(Auth::users())) : [],
     ];
 }
 /** The few facts the board and list show about a ticket. */
-function summary(array $t, array $tags): array {
+function summary(array $t, array $tags, ?array $b): array {
     $late = $t['due'] !== '' && $t['due'] < date('Y-m-d') && !in_array($t['status'], Tickets::FINISHED, true);
     $new = array_filter(array_slice($t['history'], $t['seen']), fn($x) => $x['kind'] === 'customer');
     $since = stage_since($t);
@@ -69,6 +70,10 @@ function summary(array $t, array $tags): array {
         'since' => $since,
         'stuck' => is_stuck($t, $since),
         'pay' => $tags[$t['id']] ?? [],
+        'book' =>
+            $b && ($b['lost'] || $b['end'] > strtotime('today'))
+                ? ['start' => $b['start'], 'end' => $b['end'], 'until' => $b['until'], 'lost' => $b['lost']]
+                : null,
     ];
 }
 /** Read a list typed one per line. */
@@ -105,6 +110,61 @@ function add_from_stock(array &$t, array $wanted, callable $take, string $by): v
         ];
         Tickets::log($t, 'part', tr('Part added from stock: {0}', $items[$k]['name']), $by);
     }
+}
+
+/** A ticket's booking, and the times it could have. */
+function staff_booking(string $id): array {
+    $b = ort_bookings()->get($id);
+    return [
+        'booking' => $b ? array_diff_key($b, ['tried' => 1, 'pid' => 1, 'seq' => 1]) + ['holds' => Bookings::holds($b)] : null,
+        'times' => setting('book_on') ? ort_bookings()->times($id, true) : [],
+    ];
+}
+/** Seven days of the calendar: when the shop is open, and what is booked. */
+function calendar(string $from): array {
+    $days = [];
+    for ($i = 0; $i < 7; $i++) {
+        $date = date('Y-m-d', (int) strtotime("$from 12:00 +$i days"));
+        $days[$date] = ['open' => Bookings::hours($date), 'items' => []];
+    }
+    foreach (ort_bookings()->all() as $id => $b) {
+        $id = (string) $id;
+        $date = date('Y-m-d', $b['start']);
+        if (!isset($days[$date]) || (!Bookings::holds($b) && !$b['lost'])) {
+            continue;
+        }
+        $t = Tickets::validId($id) ? ort_tickets()->get($id) : null;
+        $days[$date]['items'][] = [
+            'id' => $id,
+            'ticket' => (bool) $t,
+            'start' => $b['start'],
+            'end' => $b['end'],
+            'free' => $b['end'] + $b['buffer'],
+            'label' => $b['label'],
+            'all' => $b['all'],
+            'until' => $b['until'],
+            'lost' => $b['lost'],
+            'device' => $t ? Tickets::device($t) : '',
+            'name' => $t['customer']['name'] ?? '',
+            'who' => $t['who'] ?? '',
+        ];
+    }
+    foreach ($days as &$d) {
+        usort($d['items'], fn($a, $b) => [$a['start'], $a['id']] <=> [$b['start'], $b['id']]);
+    }
+    return ['days' => $days, 'today' => date('Y-m-d')];
+}
+/** A repair that is cancelled or archived gives back a time it has not used. */
+function end_booking(array $t, string $by): array {
+    $b = ort_bookings()->get($t['id']);
+    if (!$b || $b['end'] <= time()) {
+        return $t;
+    }
+    book_close($t['id'], $b); // if Stripe does not answer, staff can still cancel it in the ticket
+    ort_bookings()->drop($t['id']);
+    return ort_tickets()->change($t['id'], function (&$t) use ($b, $by) {
+        Tickets::log($t, 'system', tr('Cancelled the booking for {0}', day_time($b['start'])), $by);
+    });
 }
 
 function staff_api(string $api): void {
@@ -153,7 +213,15 @@ function staff_api(string $api): void {
     /* ---- looking ---- */
     if ($api === 'list') {
         $tags = array_merge_recursive(ort_payments()->tags(), ort_invoices()->tags());
-        reply(['tickets' => array_map(fn($t) => summary($t, $tags), $board->all()), 'csrf' => $me['csrf']]);
+        $books = ort_bookings()->all();
+        reply([
+            'tickets' => array_map(fn($t) => summary($t, $tags, $books[$t['id']] ?? null), $board->all()),
+            'csrf' => $me['csrf'],
+            'late' => (bool) array_filter(
+                $books,
+                fn($b) => $b['until'] > 0 && !$b['lost'] && $b['until'] < time() - Bookings::GRACE,
+            ),
+        ]);
     }
     if ($api === 'get') {
         $t = $board->get($_GET['id'] ?? '');
@@ -161,6 +229,16 @@ function staff_api(string $api): void {
             throw new UserError(tr('That ticket was not found.'), 404);
         }
         reply(['ticket' => $t]);
+    }
+    if ($api === 'book_show') {
+        $tid = is_string($_GET['id'] ?? null) ? $_GET['id'] : '';
+        reply(staff_booking($tid));
+    }
+    if ($api === 'book_week') {
+        $from = $_GET['from'] ?? '';
+        $monday = date('Y-m-d', (int) strtotime('monday this week'));
+        $from = is_string($from) && Bookings::at($from, '12:00') !== null ? $from : $monday;
+        reply(calendar($from));
     }
     if ($api === 'stock') {
         reply(setting('stock_on') ? ort_stock()->lists() : ['items' => [], 'types' => []]);
@@ -348,6 +426,9 @@ function staff_api(string $api): void {
             $t['status'] = $to;
             $entry = Tickets::log($t, 'stage', $note, $by, ['emailed' => null]);
         });
+        if ($entry !== '' && $to === 'cancelled') {
+            $t = end_booking($t, $by);
+        }
         if ($entry !== '' && !empty($in['email']) && $t['customer']['email'] !== '') {
             $t = $board->markEmailed($id, $entry, mail_stage($t, $note));
         }
@@ -494,14 +575,13 @@ function staff_api(string $api): void {
     }
     if ($api === 'archive') {
         $on = !empty($in['on']);
-        reply([
-            'ticket' => $board->change($id, function (&$t) use ($on, $by) {
-                if ($t['archived'] !== $on) {
-                    $t['archived'] = $on;
-                    Tickets::log($t, 'system', $on ? tr('Archived') : tr('Taken out of the archive'), $by);
-                }
-            }),
-        ]);
+        $t = $board->change($id, function (&$t) use ($on, $by) {
+            if ($t['archived'] !== $on) {
+                $t['archived'] = $on;
+                Tickets::log($t, 'system', $on ? tr('Archived') : tr('Taken out of the archive'), $by);
+            }
+        });
+        reply(['ticket' => $on ? end_booking($t, $by) : $t]);
     }
 
     /* ---- payments on a ticket ---- */
@@ -573,6 +653,85 @@ function staff_api(string $api): void {
     if ($api === 'pay_check') {
         $pay->check($id, $in['pid'] ?? '');
         $payments();
+    }
+
+    /* ---- bookings ---- */
+    if ($api === 'book_tidy') {
+        reply(['freed' => book_tidy()]);
+    }
+    if (str_starts_with($api, 'book_')) {
+        if (!setting('book_on') && !in_array($api, ['book_drop', 'book_unblock'], true)) {
+            throw new UserError(tr('Bookings are switched off. The owner can switch them on in Settings.'), 409);
+        }
+        $books = ort_bookings();
+        if ($api === 'book_unblock') {
+            $block = is_string($in['block'] ?? null) ? $in['block'] : '';
+            if (str_starts_with($block, 'block-')) {
+                $books->drop($block);
+            }
+            reply([]);
+        }
+        if (in_array($api, ['book_set', 'book_block'], true)) {
+            $start = is_int($in['start'] ?? null) ? $in['start'] : Bookings::at($in['date'] ?? null, $in['time'] ?? null);
+            $length = $in['length'] ?? setting('book_length');
+            if ($start === null || $start < strtotime('today') || $start > time() + 730 * 86400) {
+                throw new UserError(tr('Choose a day from today on, and a time.'));
+            }
+            if (!is_int($length) || $length < 5 || $length > 1440) {
+                throw new UserError(tr('Enter a whole number from {0} to {1}.', 5, 1440));
+            }
+            $o = ['length' => $length, 'force' => !empty($in['force'])];
+        }
+        if ($api === 'book_block') {
+            // Time that nobody can book: one place, or the whole shop.
+            $o = ['length' => $length, 'buffer' => 0, 'force' => true];
+            $o += ['label' => line($in['label'] ?? '', 80), 'all' => !empty($in['all'])];
+            $books->take('block-' . bin2hex(random_bytes(6)), $start, $by, $o);
+            reply([]);
+        }
+        $t = $board->get($id);
+        if (!$t) {
+            throw new UserError(tr('That ticket was not found.'), 404);
+        }
+        $tell = !empty($in['email']) && $t['customer']['email'] !== '';
+        $was = $books->get($id);
+        $sent = null;
+        if ($api === 'book_set') {
+            if ($t['archived']) {
+                throw new UserError(tr('Take it out of the archive first.'), 409);
+            }
+            // A time that staff give is booked at once. It does not wait for a fee.
+            $b = $books->take($id, $start, $by, $o);
+            if (!$b) {
+                throw new UserError(tr('That overlaps another booking.'), 409, 'clash');
+            }
+            if ($was) {
+                book_close($id, $was);
+            }
+            $moved = $was && Bookings::holds($was) && $was['end'] > time();
+            $say = $moved ? tr('Moved the booking to {0}', day_time($start)) : tr('Booked {0}', day_time($start));
+            $sent = $tell ? mail_booking($t, $b, $moved ? 'moved' : 'booked') : null;
+        } elseif ($api === 'book_drop') {
+            if (!$was) {
+                reply(staff_booking($id));
+            }
+            book_drop($id, $was);
+            $say = tr('Cancelled the booking for {0}', day_time($was['start']));
+            $sent = $tell && Bookings::holds($was) ? mail_booking($t, $was, 'cancelled') : null;
+        } elseif ($api === 'book_keep') {
+            if ($books->keep($id, true) === '') {
+                reply(staff_booking($id));
+            }
+            book_close($id, $was);
+            $say = tr('Confirmed without the fee: {0}', day_time($was['start']));
+            $sent = $tell ? mail_booking($t, $books->get($id), 'booked') : null;
+        } else {
+            throw new UserError(tr('Not found'), 404);
+        }
+        $t = $board->change($id, function (&$t) use ($say, $by) {
+            Tickets::log($t, 'system', $say, $by);
+        });
+        reply(staff_booking($id) + ['ticket' => $t] + ($sent === null ? [] : ['emailed' => $sent]));
     }
 
     /* ---- the app's own invoices ---- */
@@ -712,6 +871,7 @@ function staff_api(string $api): void {
             throw new UserError(tr('Archive it first.'), 409);
         }
         $pay->forget($id);
+        ort_bookings()->drop($id);
         $board->destroy($id);
         reply([]);
     }
@@ -819,6 +979,8 @@ function save_settings(array $in, string $by): void {
             'invoice_footer' => 1000,
             'invoice_from' => 400,
             'invoice_pay' => 600,
+            'book_note' => 1000,
+            'book_terms' => 1000,
         ]
         as $k => $max
     ) {
@@ -827,7 +989,20 @@ function save_settings(array $in, string $by): void {
         }
     }
     foreach (
-        ['photos_on', 'request_on', 'dash_on', 'assign_on', 'stock_on', 'stock_mail', 'tax_on', 'fee_taxed', 'invoice_on']
+        [
+            'photos_on',
+            'request_on',
+            'dash_on',
+            'assign_on',
+            'stock_on',
+            'stock_mail',
+            'tax_on',
+            'fee_taxed',
+            'invoice_on',
+            'book_on',
+            'book_must',
+            'book_fee',
+        ]
         as $k
     ) {
         if (isset($in[$k])) {
@@ -926,6 +1101,53 @@ function save_settings(array $in, string $by): void {
     }
     if (($n['invoice_on'] ?? setting('invoice_on')) && ($n['invoice_from'] ?? setting('invoice_from')) === '') {
         throw new UserError(tr('Fill in your business name and address first. They have to be on an invoice.'));
+    }
+    foreach (
+        [
+            'book_length' => [15, 480],
+            'book_buffer' => [0, 240],
+            'book_places' => [1, 20],
+            'book_notice' => [0, 336],
+            'book_ahead' => [1, 90],
+        ]
+        as $k => [$least, $most]
+    ) {
+        if (isset($in[$k])) {
+            $v = is_scalar($in[$k]) ? trim((string) $in[$k]) : '';
+            if (!preg_match('/^\d{1,4}$/D', $v) || (int) $v < $least || (int) $v > $most) {
+                throw new UserError(tr('Enter a whole number from {0} to {1}.', $least, $most));
+            }
+            $n[$k] = (int) $v;
+        }
+    }
+    if (is_array($in['book_hours'] ?? null)) {
+        foreach (Bookings::DAYS as $d) {
+            $n['book_hours'][$d] = read_hours($in['book_hours'][$d] ?? '');
+        }
+    }
+    if (is_array($in['book_closed'] ?? null)) {
+        $n['book_closed'] = [];
+        foreach ($in['book_closed'] as $x) {
+            $a = is_array($x) && is_string($x['from'] ?? null) ? $x['from'] : '';
+            $z = is_array($x) && is_string($x['to'] ?? null) && $x['to'] !== '' ? $x['to'] : $a;
+            if ($a === '' && $z === '') {
+                continue;
+            }
+            if (Bookings::at($a, '12:00') === null || Bookings::at($z, '12:00') === null || $z < $a) {
+                throw new UserError(tr('Check the days you are closed. The last day cannot be before the first.'));
+            }
+            $n['book_closed'][] = [$a, $z];
+        }
+        sort($n['book_closed']);
+        if (count($n['book_closed']) > 100) {
+            throw new UserError(tr('You can list up to {0} closures.', 100));
+        }
+    }
+    if (($n['book_on'] ?? setting('book_on')) && !array_filter($n['book_hours'] ?? setting('book_hours'))) {
+        throw new UserError(tr('Fill in when you are open on at least one day.'));
+    }
+    if (($n['book_fee'] ?? setting('book_fee')) && ($n['book_terms'] ?? setting('book_terms')) === '') {
+        throw new UserError(tr('Say what happens to the fee if somebody cancels. Customers see this before they pay.'));
     }
     if (isset($in['accent'])) {
         if (!preg_match('/^#[0-9a-f]{6}$/Di', (string) $in['accent'])) {

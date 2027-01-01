@@ -3,6 +3,7 @@
 #   tests/run.sh             the server tests
 #   tests/run.sh extras      the dashboard, people and stock
 #   tests/run.sh money       tax and invoices
+#   tests/run.sh bookings    opening hours, held times and fees up front
 #   tests/run.sh attacks     attacks from the security reviews
 #   tests/run.sh browser     the same install driven in a real browser (needs: pip install playwright)
 #   ORT_PHP=8.1 tests/run.sh   the same tests on Apache with that PHP version (needs Docker)

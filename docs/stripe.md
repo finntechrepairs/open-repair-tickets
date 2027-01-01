@@ -63,6 +63,7 @@ The app refuses a live key that can do everything (`sk_live_`). With a limited k
 | To do this | Do this |
 |---|---|
 | Set a fixed fee | **Settings**, **Payments**, **Your fee** |
+| Ask for the fee before somebody can book | [Your fee up front](bookings.md#your-fee-up-front) |
 | Send a customer their link again | **Email again** or **Copy link** on the ticket |
 | Cancel a request | **Cancel** on the ticket. The link stops working |
 | Refund | **Refund or view in Stripe** on the ticket, then refund it there. The ticket updates by itself |

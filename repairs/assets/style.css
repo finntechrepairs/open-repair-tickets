@@ -1041,6 +1041,135 @@ summary {
   cursor: pointer;
   color: var(--link);
 }
+/* Choosing a time, and the calendar. */
+.days {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 3px 3px 10px;
+}
+.days button,
+.slots button {
+  flex: none;
+  padding: 7px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  cursor: pointer;
+}
+.days small {
+  display: block;
+  color: inherit;
+}
+.slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 3px;
+}
+.slots button {
+  min-height: 42px;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+.slots p {
+  grid-column: 1/-1;
+}
+.days button:hover,
+.slots button:hover {
+  border-color: var(--accent);
+}
+.days button[aria-pressed="true"],
+.slots button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+.times > .small {
+  margin: 8px 3px 0;
+}
+.banner > p {
+  margin: 0;
+}
+.banner > p + p {
+  margin-top: 6px;
+}
+.tag.booked {
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+}
+.hours .field {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 2.4fr;
+  align-items: center;
+  margin: 0 0 6px;
+}
+.bill-line.closed {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(130px, 1fr));
+  gap: 8px;
+  overflow-x: auto;
+}
+.week section {
+  min-height: 180px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.week section.now {
+  border-color: var(--accent);
+}
+.week h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.week p {
+  margin: 2px 0 10px;
+}
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-inline-start: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--raised);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.slot:hover {
+  border-color: var(--accent);
+}
+.slot.block {
+  border-inline-start-color: var(--muted);
+}
+.slot.lost {
+  border-inline-start-color: var(--bad);
+}
+.slot small {
+  color: var(--muted);
+}
+@media (max-width: 900px) {
+  .week {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+  .week section {
+    min-height: 0;
+  }
+}
 @media (max-width: 640px) {
   .books .sum {
     text-align: start;

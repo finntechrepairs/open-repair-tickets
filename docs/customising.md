@@ -70,6 +70,8 @@ Under **Settings**, **Customers**, tick **Let customers request a repair online*
 
 The form has some protection against spam built in: a hidden box, a minimum time to fill it in, and limits of 5 requests an hour from one place and 100 a day in total. If you put the form on a busy site, add the spam check below as well.
 
+It can also let customers [choose a time](bookings.md).
+
 ## The spam check
 
 [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) checks that a person is there, usually without puzzles. It has a free plan, and your website does not need to use Cloudflare.

@@ -17,8 +17,11 @@ const Staff = (function () {
       const list = ask("list");
       if (BOOT.stock || view === "dash") await Shop.fresh(view);
       if (view === "books") await Invoices.books();
-      tickets = (await list).tickets;
+      if (view === "cal") await Calendar.fresh();
+      const got = await list;
+      tickets = got.tickets;
       draw();
+      if (got.late && (await ask("book_tidy", {})).freed) load();
     } catch (e) {
       if (e.kind === "login") return location.reload();
       if (!tickets.length) empty(main).append(h("p", { class: "blank" }, e.message, " ", button(tr("Try again"), load)));
@@ -80,13 +83,14 @@ const Staff = (function () {
         ),
       ...t.pay.map(([text, paid]) => h("span", { class: "tag " + (paid ? "good" : "warn") }, text)),
       t.stuck && h("span", { class: "tag warn" }, tr("Stuck")),
+      Calendar.tag(t.book),
       BOOT.assign && t.who && h("span", { class: "tag" }, t.who),
       t.parts > 0 && h("span", { class: "tag" }, t.parts === 1 ? tr("1 part") : tr("{0} parts", t.parts)),
       t.files > 0 && h("span", { class: "tag" }, t.files === 1 ? tr("1 file") : tr("{0} files", t.files)),
     ];
   }
   function draw() {
-    const shop = ["dash", "stock", "books"].includes(view);
+    const shop = ["dash", "stock", "books", "cal"].includes(view);
     filters.hidden = shop;
     const list = shop ? [] : visible(),
       late = tickets.filter((t) => t.late && !t.archived).length;
@@ -101,11 +105,13 @@ const Staff = (function () {
           ? Shop.shelf(show.q)
           : view === "books"
             ? Invoices.list(show.q)
-            : !tickets.length
-              ? h("p", { class: "blank" }, tr("No tickets yet. Press New ticket to add your first repair."))
-              : view === "list" || show.archived
-                ? table(list)
-                : board(list),
+            : view === "cal"
+              ? Calendar.view()
+              : !tickets.length
+                ? h("p", { class: "blank" }, tr("No tickets yet. Press New ticket to add your first repair."))
+                : view === "list" || show.archived
+                  ? table(list)
+                  : board(list),
     );
     if (at) main.firstChild.scrollTo(at[0], at[1]);
   }
@@ -304,6 +310,7 @@ const Staff = (function () {
       (t.device.type + " " + t.device.model).trim() || tr("New repair"),
       stageBox(t),
       detailsBox(t),
+      h("div", { id: "book-box" }),
       moneyBox(t),
       h("div", { id: "pay-box" }),
       h("div", { id: "inv-box" }),
@@ -311,6 +318,7 @@ const Staff = (function () {
       updatesBox(t),
       adminBox(t),
     );
+    if (BOOT.book.on || tickets.find((x) => x.id === t.id)?.book) Calendar.draw(t, $("#book-box", body));
     const inv = $("#inv-box", body);
     Payments.draw(t, $("#pay-box", body)).then((fee) => Invoices.draw(t, inv, fee));
     body.scrollTop = at || 0;
@@ -845,6 +853,7 @@ const Staff = (function () {
     BOOT.dash && ["dash", tr("Dashboard")],
     ["board", tr("Board")],
     ["list", tr("List")],
+    BOOT.book.on && ["cal", tr("Calendar")],
     BOOT.stock && ["stock", tr("Stock")],
     BOOT.books && ["books", tr("Invoices")],
   ]
@@ -858,7 +867,7 @@ const Staff = (function () {
           "aria-pressed": String(k === view),
           onclick: () => {
             look(k);
-            if (k === "books") return load(); // there is nothing to show until the list has come
+            if (["books", "cal"].includes(k)) return load(); // there is nothing to show until it has come
             draw();
             if (["dash", "stock"].includes(k)) load();
           },
@@ -879,7 +888,7 @@ const Staff = (function () {
     "aria-label": tr("Search repairs"),
     oninput: () => {
       show.q = search.value.trim();
-      if (show.q && view === "dash") look("list"); // the dashboard has nothing to search
+      if (show.q && ["dash", "cal"].includes(view)) look("list"); // these have nothing to search
       draw();
     },
   });

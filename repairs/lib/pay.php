@@ -317,8 +317,23 @@ final class Payments {
         });
     }
 
-    /** Record a new request. Repeating the same $pid returns the first one, so a double tap cannot make two. */
-    public function ask(array $ticket, $pid, $kind, array $lines, $shown = null): array {
+    /** What the shop's fee is made of for this ticket, ready for Tax::work(). */
+    public function feeLines(array $ticket): array {
+        $s = setting();
+        return [['d' => $s['fee_label'], 'p' => $s['fee_amount'], 't' => $s['fee_taxed'] && ($ticket['taxed'] ?? null) !== 0]];
+    }
+    /** A ticket's real fee in one of these states, or null. One that was refunded in full does not count as paid. */
+    public function fee(string $t, array $states): ?array {
+        foreach ($this->get($t)['items'] as $i) {
+            if ($i['kind'] === 'fee' && $i['live'] && in_array($i['state'], $states, true) && $i['refunded'] < $i['amount']) {
+                return $i;
+            }
+        }
+        return null;
+    }
+    /** Record a new request. Repeating the same $pid returns the first one, so a double tap cannot make two.
+     *  $memo is a line for the top of the invoice, when a booking is waiting for it. */
+    public function ask(array $ticket, $pid, $kind, array $lines, $shown = null, string $memo = ''): array {
         $live = $this->mode();
         if ($live === 'off') {
             throw new PayError(tr('Card payments are not switched on.'));
@@ -331,9 +346,7 @@ final class Payments {
         $cur = $s['currency'];
         $min = ORT_CURRENCIES[$cur][1];
         if ($kind === 'fee') {
-            $lines = [
-                ['d' => $s['fee_label'], 'p' => $s['fee_amount'], 't' => $s['fee_taxed'] && ($ticket['taxed'] ?? null) !== 0],
-            ];
+            $lines = $this->feeLines($ticket);
             if ($s['fee_amount'] < 1) {
                 throw new PayError(tr('Set your fee in Settings first.'));
             }
@@ -355,7 +368,18 @@ final class Payments {
         if ($ticket['customer']['email'] === '') {
             throw new PayError(tr('Add the customer\'s email address first.'));
         }
-        return $this->change($ticket['id'], function (&$r) use ($pid, $kind, $lines, $ticket, $live, $total, $cur, $s, $w) {
+        return $this->change($ticket['id'], function (&$r) use (
+            $pid,
+            $kind,
+            $lines,
+            $ticket,
+            $live,
+            $total,
+            $cur,
+            $s,
+            $w,
+            $memo,
+        ) {
             if (isset($r['items'][$pid])) {
                 return $r['items'][$pid];
             }
@@ -386,6 +410,7 @@ final class Payments {
                 'tax' => $w['tax'],
                 'taxes' => $w['taxes'],
                 'tax_mode' => $w['mode'],
+                'memo' => $memo,
                 'state' => 'making',
                 'error' => '',
                 'created' => time(),
@@ -478,7 +503,9 @@ final class Payments {
                             'rendering' => [
                                 'pdf' => ['page_size' => in_array($cur, ['usd', 'cad', 'mxn'], true) ? 'letter' : 'a4'],
                             ],
-                        ] + ($foot !== '' ? ['footer' => $foot] : []),
+                        ] +
+                            ($foot !== '' ? ['footer' => $foot] : []) +
+                            (($i['memo'] ?? '') !== '' ? ['description' => $i['memo']] : []),
                         $k,
                     ),
                 );
@@ -596,6 +623,9 @@ final class Payments {
         $r = $this->sync($t, $pid);
         foreach ($r['news'] as $n) {
             $this->tell($t, $r['item'], $n);
+        }
+        if ($r['item']['kind'] === 'fee' && $r['item']['state'] === 'paid') {
+            book_settle($t); // a booking may have been waiting for it
         }
         return $r['item'];
     }

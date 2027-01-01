@@ -50,6 +50,13 @@ function customer_view(array $t): array {
     if ($v['quote']) {
         $v['quote']['shown'] = money($v['quote']['amount']);
     }
+    // First, as it may find that a payment below has just been made.
+    $v['book'] = ['booking' => null, 'can' => false, 'fee' => null];
+    try {
+        $v['book'] = book_view($t);
+    } catch (Throwable $e) {
+        error_log(ORT_NAME . ': ' . $e->getMessage());
+    }
     try {
         $v['payments'] = ort_payments()->forCustomer($t['id']);
         $v['invoices'] = ort_invoices()->forCustomer($t['id']);
@@ -71,6 +78,7 @@ function customer_boot(): array {
         'stages' => $s['labels'],
         'photos' => $s['photos_on'],
         'request' => $s['request_on'],
+        'book' => book_boot(),
         'check' => turnstile_on() ? $s['turnstile_site'] : '',
     ];
 }

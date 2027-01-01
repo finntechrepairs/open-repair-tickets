@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 }
 
 const ORT_NAME = 'Open Repair Tickets';
-const ORT_VERSION = '1.3.0';
+const ORT_VERSION = '1.4.0';
 define('ORT_ROOT', dirname(__DIR__));
 
 error_reporting(E_ALL);
@@ -31,6 +31,7 @@ require __DIR__ . '/tax.php';
 require __DIR__ . '/tickets.php';
 require __DIR__ . '/guard.php';
 require __DIR__ . '/mail.php';
+require __DIR__ . '/book.php';
 
 /* ---- where everything is kept ------------------------------------------- */
 
@@ -129,6 +130,24 @@ function tr(string $s, ...$a): string {
         )
         : $s;
 }
+/** A date in words, such as 1 January 2027. */
+function long_date(string $d): string {
+    [$y, $m, $day] = array_map('intval', explode('-', $d));
+    return [
+        tr('{0} January {1}', $day, $y),
+        tr('{0} February {1}', $day, $y),
+        tr('{0} March {1}', $day, $y),
+        tr('{0} April {1}', $day, $y),
+        tr('{0} May {1}', $day, $y),
+        tr('{0} June {1}', $day, $y),
+        tr('{0} July {1}', $day, $y),
+        tr('{0} August {1}', $day, $y),
+        tr('{0} September {1}', $day, $y),
+        tr('{0} October {1}', $day, $y),
+        tr('{0} November {1}', $day, $y),
+        tr('{0} December {1}', $day, $y),
+    ][$m - 1];
+}
 /** The lists a new shop starts with, in its language. The shop can change them all in Settings. */
 function ort_starting_lists(): array {
     return [
@@ -225,6 +244,26 @@ function ort_defaults(): array {
         'invoice_prefix' => 'INV-',
         'invoice_pay' => '',
         'paper' => 'a4',
+        'book_on' => false,
+        'book_must' => false, // has everybody who sends the request form to choose a time?
+        'book_hours' => [
+            'mon' => [['09:00', '17:00']],
+            'tue' => [['09:00', '17:00']],
+            'wed' => [['09:00', '17:00']],
+            'thu' => [['09:00', '17:00']],
+            'fri' => [['09:00', '17:00']],
+            'sat' => [],
+            'sun' => [],
+        ],
+        'book_closed' => [], // [first day, last day]
+        'book_length' => 30, // minutes
+        'book_buffer' => 15, // minutes to clear up after each one
+        'book_places' => 1, // how many at the same time
+        'book_notice' => 2, // hours
+        'book_ahead' => 30, // days
+        'book_note' => '',
+        'book_fee' => false,
+        'book_terms' => '',
         'dash_on' => false,
         'assign_on' => false,
         'stock_on' => false,

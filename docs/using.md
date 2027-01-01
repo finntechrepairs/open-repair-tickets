@@ -28,6 +28,7 @@ You can [rename them](customising.md#names-of-the-stages).
 - **Quote approved** or **Quote declined**
 - **Due** and **Late:** from the date on the ticket
 - **Paid**, **unpaid** and **refunded:** if you use card payments
+- **Booked**, **Held** and **Needs a new time:** if you take [bookings](bookings.md)
 
 ## Quotes
 
@@ -69,6 +70,9 @@ Three parts of the app are off until an owner ticks them under **Settings**, **E
 - **Late:** the date on the ticket has passed
 - **Quote approved, not started** and **Quote declined:** the customer has answered, and the ticket is still at the quote stage
 - **Stuck:** it has been in the same stage for too long
+- **Needs a new time:** the customer paid to book just after their time had gone to somebody else
+
+If you take [bookings](bookings.md), the next few are listed above it under **Coming up**.
 
 You choose how long is too long for each stage, under **Settings**, **Extras**. A new shop starts with 3 days for Received and Diagnosing, 5 for In progress, 7 for Quote sent, and 14 for Awaiting parts and Ready. Only moving a ticket to another stage starts the count again. A note does not.
 
@@ -122,6 +126,7 @@ Under **Settings**, **Logins**, an owner can add other people. You are asked for
 | Tickets, messages, files | Yes | Yes |
 | Ask for card payments and cancel them | Yes | Yes |
 | Stock: add, count and use | Yes | Yes |
+| The calendar: book, move, cancel, block out time | Yes | Yes |
 | Make, cancel and email invoices, and mark them as paid | Yes | Yes |
 | Month by month figures, the list of invoices, deleting stock items | No | Yes |
 | Settings, Stripe keys, logins, deleting for good | No | Yes |

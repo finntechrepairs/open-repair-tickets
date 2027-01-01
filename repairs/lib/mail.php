@@ -221,7 +221,7 @@ function mail_message(array $t, string $text): bool {
 }
 /** The number, after a ticket is made. When a stranger filled in the form,
  *  nothing they typed is sent on, so the form cannot be used to send spam. */
-function mail_welcome(array $t, bool $fromForm): bool {
+function mail_welcome(array $t, bool $fromForm, array $more = [], array $files = []): bool {
     $dev = Tickets::device($t);
     return mail_customer(
         $t,
@@ -232,8 +232,10 @@ function mail_welcome(array $t, bool $fromForm): bool {
                 : ($dev !== ''
                     ? tr('Your repair number is {0} ({1}).', $t['id'], $dev)
                     : tr('Your repair number is {0}.', $t['id'])),
+            ...$more ? ['', ...$more] : [],
         ],
         !$fromForm,
+        $files,
     );
 }
 function mail_shop(string $subject, string $text): bool {

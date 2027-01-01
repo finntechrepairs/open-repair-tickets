@@ -21,6 +21,7 @@ const Shop = (function () {
   function reasons(t) {
     return [
       t.waiting && [6, "hot", tr("New from customer")],
+      t.book?.lost && [6, "bad", tr("Needs a new time")],
       t.late && [5, "bad", tr("Late")],
       t.stage === "quote_sent" && t.decision === "approved" && [4, "good", tr("Quote approved, not started")],
       t.stage === "quote_sent" && t.decision === "declined" && [4, "bad", tr("Quote declined")],
@@ -77,6 +78,7 @@ const Shop = (function () {
         tile(active.filter((t) => t.late).length, tr("Late"), "bad"),
         BOOT.stock && tile(low.length, tr("Parts running low"), "warn"),
       ),
+      BOOT.book.on && Calendar.next(tickets),
       box(
         tr("Needs attention"),
         look.length

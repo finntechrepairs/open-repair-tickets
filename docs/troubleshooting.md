@@ -33,6 +33,17 @@ See [Email](email.md). The reason for the last failure is at the top of **Settin
 **Links in emails go to the wrong address**
 Correct it under **Settings**, **Customers**, **Web address**.
 
+## Bookings
+
+**Customers are offered no times**
+Check that the days are filled in under **Settings**, **Bookings**, **When you are open**, that no holiday covers them, and that a booking fits between opening and closing. A long notice also hides the nearest days.
+
+**The times are wrong by an hour or more**
+Correct your time zone under **Settings**, **Shop**.
+
+**Nobody is asked for the fee**
+It is only asked for when Stripe is live, a fee is set under **Settings**, **Payments**, and the customer has not paid it for that repair already.
+
 ## Photos
 
 **"That file is too big"**

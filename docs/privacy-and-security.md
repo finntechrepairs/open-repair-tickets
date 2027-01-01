@@ -12,6 +12,7 @@ Everything is in the data folder on your own hosting. Nothing is sent to the peo
 | Photos and files | `files/` | Until you delete them or the ticket |
 | What was asked for and paid | `payments/` | Until you delete the ticket |
 | Invoices: names, addresses, email addresses and what was repaired | `invoices/` | Until you delete the file yourself, even after the ticket is deleted |
+| Bookings: repair numbers and times, and what you blocked out | `bookings.json` | About 13 months after the booking |
 | Your stock, and who changed it and for which repair number | `stock.json` | The last 20 changes to each item |
 | Staff login names, and passwords in a form that cannot be read back | `users.json` | Until you remove the person |
 | Settings, including your email password | `settings.json` | Until you change them |

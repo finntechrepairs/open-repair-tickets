@@ -1,7 +1,7 @@
 """Drives a clean install in a real browser, at phone and desktop sizes. Set ORT_SHOTS to a folder to keep pictures."""
 
 from client import *
-import datetime, glob, zoneinfo
+import datetime, glob, re, zoneinfo
 import client, tempfile
 from playwright.sync_api import sync_playwright
 
@@ -14,10 +14,10 @@ def fits(p, name):
     check(
         name + ': nothing runs off the screen',
         p.evaluate(
-            "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.drawer *, .wrap *:not(.trap):not(.trap *), .center *')].every(e => { const r = e.getBoundingClientRect(); return !r.width || (r.right <= innerWidth + 1 && r.left >= -1); })"
+            "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.drawer *, .wrap *:not(.trap):not(.trap *), .center *')].every(e => { const r = e.getBoundingClientRect(); return !r.width || (r.right <= innerWidth + 1 && r.left >= -1) || e.closest('.days'); })"
         ),
         p.evaluate(
-            "[...document.querySelectorAll('.drawer *, .wrap *, .center *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.outerHTML.slice(0, 90)).slice(0, 4)"
+            "[...document.querySelectorAll('.drawer *, .wrap *, .center *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.days')).map(e => e.outerHTML.slice(0, 90)).slice(0, 4)"
         ),
     )
 
@@ -727,6 +727,172 @@ with sync_playwright() as pw:
     fits(q2, 'customer with invoices')
     q2.context.close()
 
+    # --- bookings
+    p.goto(BASE + '/staff/')
+    p.wait_for_selector('.card')
+    check('no calendar until it is switched on', p.locator('[data-view=cal]').count() == 0)
+    p.click('text=Settings')
+    p.click('.tabs >> text=Bookings')
+    p.get_by_label('Let customers book a time').check()
+    p.locator('.drawer button:text-is("Save")').first.click()
+    p.wait_for_selector('[data-view=cal]')
+    p.wait_for_selector('.card')
+    p.click('text=Settings')
+    p.click('.tabs >> text=Bookings')
+    when = p.locator('.box', has=p.locator('legend:has-text("When you are open")'))
+    for d in ['Saturday', 'Sunday']:
+        when.locator('label.field', has=p.locator('span', has_text=d)).locator('input').fill('10am to 4pm')
+    when.locator('text=Add days').click()
+    when.locator('input[type=date]').first.fill('2099-12-25')
+    when.locator('button:text-is("Save")').click()
+    p.wait_for_selector('.toast:has-text("Saved")')
+    s = read('settings')
+    check(
+        'opening hours and holidays saved',
+        s['book_hours']['sun'] == [['10:00', '16:00']] and s['book_closed'] == [['2099-12-25', '2099-12-25']],
+        s['book_hours'],
+    )
+    check('shown again as they were read', when.locator('input').nth(6).input_value() == '10:00-16:00')
+    api.ask('pay_key', {'which': 'live', 'key': fake_key('rk', 'live', 'goodgoodgoodgood'), 'now': 'correct horse'})
+    api.ask('pay_mode', {'mode': 'live'})
+    r = api.ask(
+        'settings_save',
+        {
+            'book_fee': True,
+            'book_terms': 'We give it back if you cancel the day before.',
+            'book_note': 'Ring the bell.',
+            'request_on': True,
+        },
+    )
+    check('a fee up front', r[0] == 200, r)
+    far = b.new_context(**phone, timezone_id='America/New_York')
+    q = far.new_page()
+    watch(q)
+    q.goto(BASE + '/request/')
+    q.wait_for_selector('.slots button')
+    fits(q, 'request form with times')
+    check('a visitor far away is told whose clock it is', q.locator('text=Times are in the time zone of the shop.').count() == 1)
+    q.locator('.days button').nth(2).click()
+    at = q.locator('.slots button').nth(1)
+    check('and sees times at the shop', re.match(r'(9:45|10:45)\s?AM$', at.inner_text()) is not None, at.inner_text())
+    at.click()
+    go = q.locator('button.wide')
+    check(
+        'the button says what it costs',
+        re.fullmatch(r'Send my request and pay £\d+', go.inner_text()) is not None,
+        go.inner_text(),
+    )
+    at.click()
+    check('pressing the time again lets go of it', go.inner_text() == 'Send my request')
+    at.click()
+    fill(q, 'Your name', 'Lena Ito')
+    fill(q, 'Email address', 'lena@example.com')
+    q.locator('select').first.select_option('Laptop')
+    fill(q, 'Make and model', 'ThinkPad X1')
+    fill(q, "What's wrong", 'No charge light.')
+    q.locator('select').nth(1).select_option(index=1)
+    q.wait_for_timeout(3500)
+    q.locator('.times').scroll_into_view_if_needed()
+    shot(q, 'phone-times')
+    go.click()
+    q.wait_for_selector('text=We are holding this time for you:')
+    fits(q, 'time held')
+    shot(q, 'phone-held')
+    L = q.inner_text('.amount')
+    check('with a link to pay', q.locator('a.primary').get_attribute('href').startswith('../pay/?r=' + L))
+    q.click('text=See my repair')
+    q.wait_for_selector('text=to keep it.')
+    fits(q, 'customer page, time held')
+    check('one button to pay with, not two', q.locator('a[href^="pay/"]').count() == 1)
+    inv = list(read('payments/' + L)['items'].values())[0]['invoice']
+    pay_in_stripe(inv)
+    notice(inv, live=True)
+    q.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
+    q.wait_for_selector('text=Add to my calendar')
+    fits(q, 'customer page, booked')
+    shot(q, 'phone-booked')
+    check('back from paying, it is booked', q.locator('text=Ring the bell.').count() == 1)
+    with q.expect_download() as d:
+        q.click('text=Add to my calendar')
+    check('a file for their calendar', d.value.suggested_filename == L + '.ics')
+    before = read('bookings')['items'][L]['start']
+    q.click('text=Change time')
+    q.wait_for_selector('.slots button')
+    fits(q, 'changing the time')
+    q.locator('.days button').nth(3).click()
+    q.locator('.slots button').first.click()
+    q.click('text=Book this time')
+    q.wait_for_selector('.toast:has-text("Booked")')
+    check('moved by the customer', read('bookings')['items'][L]['start'] > before)
+    q.click('text=Cancel booking')
+    q.wait_for_selector('text=You have not booked a time.')
+    check('cancelled by the customer, after asking', L not in read('bookings')['items'] and 'Cancel this booking?' in said)
+    far.close()
+    p.goto(BASE + '/staff/')
+    p.wait_for_selector(f'.card[data-id="{L}"]')
+    p.click(f'.card[data-id="{L}"]')
+    bk = p.locator('#book-box')
+    bk.locator('text=Book a time').click()
+    bk.locator('.days button').nth(1).click()
+    bk.locator('.slots button').first.click()
+    bk.locator('text=Book it').click()
+    p.wait_for_selector('#book-box .booked')
+    check('booked by staff', L in read('bookings')['items'])
+    mine = read('bookings')['items'][L]['start']
+    shop = datetime.datetime.fromtimestamp(mine, zoneinfo.ZoneInfo('Europe/Paris'))
+    p.click('.x')
+    p.click(f'.card[data-id="{V}"]')
+    bk.locator('text=Book a time').click()
+    bk.locator('summary').click()
+    bk.locator('input[type=date]').fill(shop.strftime('%Y-%m-%d'))
+    bk.locator('input[type=time]').fill(shop.strftime('%H:%M'))
+    bk.locator('text=Book it').click()
+    p.wait_for_selector('#book-box .booked')
+    check(
+        'an overlap is asked about first',
+        any('overlaps another booking' in x for x in said) and read('bookings')['items'][V]['start'] == mine,
+    )
+    shot(p, 'ticket-booking')
+    p.click('.x')
+    check('on the card too', 'Booked' in p.inner_text(f'.card[data-id="{V}"]'))
+    p.click('[data-view=dash]')
+    p.wait_for_selector('legend:has-text("Coming up")')
+    check('on the dashboard', p.locator('.box', has=p.locator('legend:has-text("Coming up")')).locator('li').count() == 2)
+    p.click('[data-view=cal]')
+    p.wait_for_selector('.week')
+    monday = datetime.date.today() - datetime.timedelta(datetime.date.today().weekday())
+    for _ in range((shop.date() - monday).days // 7):
+        at = p.locator('.week section').first.get_attribute('data-day')
+        p.click('text=Next week')
+        p.wait_for_function(f'() => document.querySelector(".week section").dataset.day !== "{at}"')
+    d = p.locator(f'.week section[data-day="{shop.date()}"]')
+    check('both in the calendar', d.locator('.slot').count() == 2 and 'Clearing up until' in d.inner_text(), d.inner_text())
+    p.click('text=Block out time')
+    p.locator('.drawer input[type=date]').fill(str(shop.date()))
+    p.locator('.drawer input[type=time]').first.fill('13:00')
+    p.locator('.drawer input[type=time]').nth(1).fill('14:00')
+    fill(p, 'What for', 'Lunch <b>')
+    p.click('.drawer >> text=Block out >> nth=-1')
+    p.wait_for_selector('.slot.block')
+    check('blocked time shown as typed', 'Lunch <b>' in p.inner_text('.slot.block'))
+    shot(p, 'calendar')
+    p.click('.slot.block')
+    p.wait_for_selector('.drawer >> text=Remove')
+    p.click('.x')
+    p.locator('.slot', has_text=L).click()
+    p.wait_for_selector('#book-box .booked')
+    check('a booking opens its ticket', L in p.inner_text('.drawer header'))
+    p.click('.x')
+    p.set_viewport_size(phone['viewport'])
+    check('the calendar fits a phone', p.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    shot(p, 'phone-calendar')
+    p.click('text=Settings')
+    p.click('.tabs >> text=Bookings')
+    fits(p, 'settings, Bookings')
+    shot(p, 'phone-settings-bookings')
+    p.click('.x')
+    p.set_viewport_size(desk['viewport'])
+
     # --- other languages
     def wording(code):
         src = open(f'../repairs/assets/lang/{code}.js', encoding='utf-8').read()
@@ -749,10 +915,10 @@ with sync_playwright() as pw:
         check(
             name + ': nothing runs off either side',
             p.evaluate(
-                "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.drawer *, .wrap *:not(.trap):not(.trap *), .center *')].every(e => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= -1 && r.right <= innerWidth + 1) || e.closest('.board, .tabs, pre, .scroll') })"
+                "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.drawer *, .wrap *:not(.trap):not(.trap *), .center *')].every(e => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= -1 && r.right <= innerWidth + 1) || e.closest('.board, .tabs, pre, .scroll, .days') })"
             ),
             p.evaluate(
-                "[...document.querySelectorAll('.drawer *, .wrap *, .center *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1) && !e.closest('.board, .tabs, pre, .scroll') }).map(e => e.outerHTML.slice(0, 90)).slice(0, 4)"
+                "[...document.querySelectorAll('.drawer *, .wrap *, .center *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1) && !e.closest('.board, .tabs, pre, .scroll, .days') }).map(e => e.outerHTML.slice(0, 90)).slice(0, 4)"
             ),
         )
 
@@ -787,7 +953,7 @@ with sync_playwright() as pw:
         left = english_left(p, code)
         sides(p, f'{code}: board')
         shot(p, f'{code}-board')
-        for view, ready in [('dash', '.months'), ('books', '.books'), ('stock', 'tr[data-item]')]:
+        for view, ready in [('dash', '.months'), ('books', '.books'), ('cal', '.week'), ('stock', 'tr[data-item]')]:
             p.click(f'[data-view={view}]')
             p.wait_for_selector(ready)
             left += english_left(p, code)
@@ -809,6 +975,12 @@ with sync_playwright() as pw:
         p.wait_for_selector('#inv-box .payment')
         left += english_left(p, code)
         sides(p, f'{code}: ticket with invoices')
+        p.wait_for_selector('#book-box .booked')
+        left += english_left(p, code)
+        p.locator('#book-box .row .btn').first.click()
+        p.locator('#book-box summary').click()
+        left += english_left(p, code)
+        sides(p, f'{code}: choosing a time')
         shot(p, f'{code}-invoices')
         p.locator('#inv-box .danger').click()
         p.locator('#inv-box .box > div > .row > .btn').last.click()
@@ -836,8 +1008,19 @@ with sync_playwright() as pw:
         left += english_left(q, code)
         sides(q, f'{code}: customer page on a phone')
         shot(q, f'{code}-customer')
+        q.goto(BASE + '/?r=' + V)
+        q.fill('input[type=email]', 'ada@example.com')
+        q.click('.btn.primary')
+        q.wait_for_selector('.booked')
+        left += english_left(q, code)
+        q.locator('.panel:has(.booked) .row button').first.click()
+        q.wait_for_selector('.slots button')
+        left += english_left(q, code)
+        sides(q, f'{code}: customer changing a booking')
+        shot(q, f'{code}-booking')
         q.goto(BASE + '/request/')
         q.wait_for_selector('form, .panel')
+        q.locator('.slots button').first.click()
         left += english_left(q, code)
         sides(q, f'{code}: request form on a phone')
         shot(q, f'{code}-request')

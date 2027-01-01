@@ -12,11 +12,17 @@ if (!ort_ready()) {
 }
 
 $say = fn(int $code, string $title, string $text) => notice($title, $text, $code, 1, tr('View my repair'), '../');
-$gone = fn(string $t) => $say(
-    410,
-    tr('This request was cancelled'),
-    tr("You don't need to pay it. If you were expecting to pay something for {0}, look for a newer email from us.", $t),
-);
+$gone = fn(string $t, bool $held) => $held
+    ? $say(
+        410,
+        tr('We are no longer holding that time'),
+        tr("You don't need to pay, and you have not been charged. You can choose another time on your repair page."),
+    )
+    : $say(
+        410,
+        tr('This request was cancelled'),
+        tr("You don't need to pay it. If you were expecting to pay something for {0}, look for a newer email from us.", $t),
+    );
 try {
     limit('pay', visitor(), 60, 600);
     $f = ort_payments()->fromLink($_GET['r'] ?? null);
@@ -30,11 +36,20 @@ try {
         );
     }
     [$t, $i] = $f;
+    book_tidy(1, $t); // if this was for a time that has run out, close it before anybody pays for nothing
+    $i = ort_payments()->get($t)['items'][$i['id']] ?? $i;
     if ($i['state'] === 'void') {
-        $gone($t);
+        $gone($t, ($i['memo'] ?? '') !== '');
+    }
+    if ($i['state'] === 'making') {
+        // Stripe did not answer when the booking was made. Finish it now.
+        $i = ort_payments()->build($t, $i['id']);
     }
     $r = ort_payments()->sync($t, $i['id'], false);
     $i = $r['item'];
+    if ($i['state'] === 'paid') {
+        book_settle($t);
+    }
 } catch (Throwable $e) {
     if ($e instanceof UserError && $e->kind === 'limit') {
         $say(429, tr('Please wait a moment'), $e->getMessage());
@@ -57,6 +72,6 @@ if ($i['state'] === 'paid') {
         : $say(200, tr('This has been paid'), tr('Thank you. Your {0} payment for {1} has been received.', $amt, $t));
 }
 if ($i['state'] === 'void') {
-    $gone($t);
+    $gone($t, ($i['memo'] ?? '') !== '');
 }
 $say(503, tr("The payment page isn't available"), tr('Nothing has been charged. Please try the link again in a few minutes.'));

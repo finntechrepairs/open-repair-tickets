@@ -32,7 +32,8 @@ const Settings = (function () {
           const now_on = d.boot;
           if (
             (out.language && out.language !== document.documentElement.lang) ||
-            ["dash", "assign", "stock", "books"].some((k) => BOOT[k] !== now_on[k])
+            ["dash", "assign", "stock", "books"].some((k) => BOOT[k] !== now_on[k]) ||
+            BOOT.book.on !== now_on.book.on
           )
             return location.reload(); // a different language, or different buttons at the top
           Object.assign(BOOT, d.boot);
@@ -425,6 +426,96 @@ const Settings = (function () {
         }),
       ];
     },
+    Bookings: () => {
+      const s = d.settings,
+        whole = (min, max) => ({ type: "number", min, max });
+      const fee = !s.fee_amount
+        ? tr("You have not set a fee yet. Do that first, under Payments, Your fee.")
+        : d.stripe.mode !== "live"
+          ? tr("This needs card payments to be live, under Payments. Until then, customers can book without paying.")
+          : "";
+      return [
+        s.book_on &&
+          !s.request_on &&
+          h(
+            "p",
+            { class: "banner warn" },
+            tr(
+              "Your request form is off, so only customers who already have a repair number can book. Switch it on under Customers.",
+            ),
+          ),
+        group(tr("Bookings"), {
+          book_on: tick(
+            tr("Let customers book a time"),
+            s.book_on,
+            tr("On the request form and on their own repair page. You get a calendar too."),
+          ),
+          book_must: tick(
+            tr("Everybody who sends the request form has to choose a time"),
+            s.book_must,
+            tr("When there are no free times left, they can send the form without one."),
+          ),
+        }),
+        group(tr("When you are open"), { book_hours: hours(s.book_hours), book_closed: closed(s.book_closed) }),
+        group(tr("Each booking"), {
+          book_length: field(tr("How long it lasts, in minutes"), s.book_length, whole(15, 480)),
+          book_buffer: field(tr("Time to clear up after it, in minutes"), s.book_buffer, {
+            ...whole(0, 240),
+            help: tr("Nobody can book this time. Use it to clean up and write down the parts you used."),
+          }),
+          book_places: field(tr("How many at the same time"), s.book_places, {
+            ...whole(1, 20),
+            help: tr("1 if you see one customer at a time."),
+          }),
+          book_notice: field(tr("Notice you need, in hours"), s.book_notice, {
+            ...whole(0, 336),
+            help: tr("Customers cannot book, move or cancel closer to the time than this."),
+          }),
+          book_ahead: field(tr("How many days ahead they can book"), s.book_ahead, whole(1, 90)),
+          book_note: field(tr("What customers should know"), s.book_note, {
+            area: true,
+            rows: 4,
+            maxlength: 1000,
+            help: tr("For example where to come and what to bring. Shown when they choose a time, and in their email."),
+          }),
+        }),
+        group(
+          tr("Fee up front"),
+          {
+            book_fee: tick(
+              tr("Customers pay your fee to book"),
+              s.book_fee,
+              tr(
+                "Their time is held for 30 minutes while they pay, then others can book it. Times you give out yourself need no fee.",
+              ),
+            ),
+            book_terms: field(tr("What happens to the fee if they cancel"), s.book_terms, {
+              area: true,
+              rows: 4,
+              maxlength: 1000,
+              help: tr("Customers see this before they pay. The app never refunds the fee by itself."),
+            }),
+          },
+          [
+            fee && h("p", { class: "banner warn" }, fee),
+            !fee &&
+              h(
+                "p",
+                null,
+                tr("{0}: {1}", s.fee_label, money(s.fee_amount)) +
+                  (s.tax_on && s.fee_taxed && s.tax_mode === "on" ? " " + tr("plus tax") : ""),
+              ),
+            h(
+              "p",
+              { class: "small muted" },
+              tr(
+                "The law where you are may limit what you can keep when somebody cancels, so check before you call a fee non-refundable.",
+              ),
+            ),
+          ],
+        ),
+      ];
+    },
     Extras: () => {
       const s = d.settings;
       return [
@@ -473,6 +564,79 @@ const Settings = (function () {
       f,
       save,
     );
+  }
+  /** When the shop is open on each day, typed as 9:00-17:00. */
+  function hours(all) {
+    const names = {
+      mon: tr("Monday"),
+      tue: tr("Tuesday"),
+      wed: tr("Wednesday"),
+      thu: tr("Thursday"),
+      fri: tr("Friday"),
+      sat: tr("Saturday"),
+      sun: tr("Sunday"),
+    };
+    const f = Object.entries(names).map(([k, v]) => {
+      const x = field(v, all[k].map((r) => r.join("-")).join(", "), { maxlength: 200, placeholder: tr("Closed"), dir: "ltr" });
+      x.key = k;
+      return x;
+    });
+    const n = h(
+      "div",
+      { class: "field hours" },
+      f,
+      h(
+        "small",
+        null,
+        tr("Such as 9:00-17:00, or 9:00-12:30, 13:30-17:00 with a lunch break. Leave a day empty if you are closed."),
+      ),
+    );
+    n.read = () => Object.fromEntries(f.map((x) => [x.key, x.box.value]));
+    return n;
+  }
+  /** Days the shop is closed, each from one day to another. */
+  function closed(list) {
+    const rows = h("div"),
+      kept = [];
+    function add(a = "", z = "") {
+      const r = {
+        from: h("input", { type: "date", value: a, "aria-label": tr("First day closed") }),
+        to: h("input", { type: "date", value: z, "aria-label": tr("Last day closed") }),
+      };
+      const line = h(
+        "div",
+        { class: "bill-line closed" },
+        r.from,
+        r.to,
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn small",
+            "aria-label": tr("Remove these days"),
+            onclick: () => {
+              kept.splice(kept.indexOf(r), 1);
+              line.remove();
+            },
+          },
+          "×",
+        ),
+      );
+      kept.push(r);
+      rows.append(line);
+      return r;
+    }
+    list.forEach(([a, z]) => add(a, z));
+    const n = h(
+      "div",
+      { class: "field" },
+      h("span", null, tr("Days you are closed, such as holidays")),
+      rows,
+      button(tr("Add days"), () => add().from.focus(), "small"),
+      h("small", null, tr("The first day and the last. For one day, leave the last one empty. Bookings already made stay.")),
+    );
+    n.read = () => kept.map((r) => ({ from: r.from.value, to: r.to.value }));
+    return n;
   }
   /** A list of taxes, each with a name and a rate. */
   function rates(list) {
@@ -769,6 +933,7 @@ const Settings = (function () {
     Email: tr("Email"),
     Payments: tr("Payments"),
     Invoices: tr("Invoices"),
+    Bookings: tr("Bookings"),
     Extras: tr("Extras"),
     Logins: tr("Logins"),
   };

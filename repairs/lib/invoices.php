@@ -491,25 +491,6 @@ function send_invoice(string $ticket, array $i): never {
     echo $pdf;
     exit();
 }
-/** A date in words, such as 1 January 2027. */
-function long_date(string $d): string {
-    [$y, $m, $day] = array_map('intval', explode('-', $d));
-    return [
-        tr('{0} January {1}', $day, $y),
-        tr('{0} February {1}', $day, $y),
-        tr('{0} March {1}', $day, $y),
-        tr('{0} April {1}', $day, $y),
-        tr('{0} May {1}', $day, $y),
-        tr('{0} June {1}', $day, $y),
-        tr('{0} July {1}', $day, $y),
-        tr('{0} August {1}', $day, $y),
-        tr('{0} September {1}', $day, $y),
-        tr('{0} October {1}', $day, $y),
-        tr('{0} November {1}', $day, $y),
-        tr('{0} December {1}', $day, $y),
-    ][$m - 1];
-}
-
 /* ---- what the PDF looks like ---------------------------------------------- */
 
 function invoice_pdf(array $i, string $ticket): Pdf {

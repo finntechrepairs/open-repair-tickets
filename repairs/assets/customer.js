@@ -74,6 +74,7 @@
 
   function draw() {
     const now = v.stage === "completed" ? steps.length : steps.indexOf(v.stage);
+    const bills = v.payments.filter((p) => !p.url || p.url !== v.book.booking?.pay); // that one is with the booking
     shell(
       tr("Repairs"),
       h(
@@ -113,7 +114,8 @@
         v.stage !== "cancelled" && h("p", null, tr("Now:") + " ", h("b", null, BOOT.stages[v.stage])),
       ),
       v.quote && quote(),
-      v.payments.length > 0 && part(tr("Payments"), v.payments.map(payment)),
+      (v.book.booking || v.book.can) && part(tr("Your booking"), booking()),
+      bills.length > 0 && part(tr("Payments"), bills.map(payment)),
       v.invoices.length > 0 && part(tr("Invoices"), v.invoices.slice().reverse().map(invoice)),
       part(tr("Messages"), messages(), write()),
       BOOT.photos && part(tr("Photos"), photos()),
@@ -153,6 +155,115 @@
       ),
     );
   }
+  function booking() {
+    const { booking: b, can, fee } = v.book,
+      slot = h("div", { class: "panel" });
+    const end = async (e) => {
+      if (confirm(b.state === "booked" ? tr("Cancel this booking?") : tr("Give up this time?")))
+        act(e.target, "unbook", {}, tr("Your booking is cancelled"));
+    };
+    function show() {
+      empty(slot).append(
+        ...[
+          !b && h("p", null, tr("You have not booked a time.")),
+          b?.state === "booked" &&
+            h("p", { class: "booked" }, h("b", null, Times.full(b.start)), " " + tr("to {0}", Times.clock(b.end))),
+          b?.state === "booked" && b.note && h("p", { class: "said", dir: "auto" }, b.note),
+          b?.state === "held" && h("p", { class: "booked" }, h("b", null, Times.full(b.start))),
+          b?.state === "held" &&
+            h(
+              "p",
+              { class: "banner warn" },
+              tr("Pay the {0} fee by {1} to keep it. After that, others can book it.", b.amount, Times.until(b.until)),
+            ),
+          b?.state === "lost" &&
+            h(
+              "p",
+              { class: "banner bad" },
+              tr(
+                "We have your fee, thank you. It came too late for {0}, and somebody else has that time. Please choose another. There is nothing more to pay for it.",
+                Times.full(b.start),
+              ),
+            ),
+          h(
+            "div",
+            { class: "row" },
+            b?.pay && h("a", { class: "btn primary", href: b.pay }, tr("Pay {0} now", b.amount)),
+            can &&
+              (!b || b.change) &&
+              button(
+                b && b.state !== "lost" ? tr("Change time") : tr("Choose a time"),
+                choose,
+                b && b.state !== "lost" ? "" : "primary",
+              ),
+            b?.state === "booked" && h("a", { class: "btn", href: "index.php?api=ics" }, tr("Add to my calendar")),
+            b?.change && b.state !== "lost" && button(tr("Cancel booking"), end),
+          ),
+          b?.pay &&
+            h(
+              "p",
+              { class: "small muted" },
+              tr("You pay on a secure page run by Stripe. This website never sees your card details."),
+            ),
+          b &&
+            !b.change &&
+            can &&
+            h("p", { class: "small muted" }, tr("To change it this close to the time, send us a message.")),
+        ].filter(Boolean),
+      );
+    }
+    async function choose(e) {
+      await busy(e.target, async () => {
+        const { times } = await ask("times"),
+          pick = Times.picker(times);
+        const held = b?.state === "held";
+        empty(slot).append(
+          pick,
+          (!held && Times.feeText(fee)) || "",
+          h(
+            "div",
+            { class: "row" },
+            button(
+              fee && !held ? tr("Book and pay {0}", fee.shown) : tr("Book this time"),
+              (x) => {
+                if (!pick.start) return toast(tr("Choose a time first."), true);
+                busy(x.target, async () => {
+                  try {
+                    const j = await ask("book", { start: pick.start, fee: fee?.total });
+                    take(j);
+                    draw();
+                    if (j.pay && !held) location.href = j.pay;
+                    else toast(tr("Booked"));
+                  } catch (err) {
+                    if (err.kind === "ended") return find(err.message);
+                    if (err.kind === "taken") pick.fresh((await ask("times")).times);
+                    throw err;
+                  }
+                });
+              },
+              "primary",
+            ),
+            button(tr("Back"), show),
+          ),
+        );
+      });
+    }
+    show();
+    return slot;
+  }
+  /** Somebody may have gone off to pay. When they come back, show whether their time is theirs. */
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState !== "visible" || v?.book.booking?.state !== "held") return;
+    try {
+      const j = await ask("me");
+      if (j.view && j.view.book.booking?.state !== "held") {
+        take(j);
+        draw();
+      }
+    } catch {
+      /* it will show when the page is next loaded */
+    }
+  });
   function payment(p) {
     const paid =
       p.refunded === "all"

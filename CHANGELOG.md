@@ -1,5 +1,21 @@
 # Changes
 
+## 1.4.0
+
+**Bookings.** Off until an owner switches them on under **Settings**, **Bookings**, so nothing changes when you update. The new guide is [Bookings](docs/bookings.md).
+
+- **Customers choose a time** on the request form or on their own repair page, and can move or cancel it up to the notice you set. They get an email with a file for their calendar.
+- **Time to clear up** is kept free after every booking, so you can clean up and write down the parts you used.
+- **Your fee up front:** if you use Stripe, customers can be asked to pay your fee to book. Their time is held for 30 minutes while they pay, then others can have it.
+- **A calendar** of each week for you and your staff. Book somebody in, move or cancel a booking, and block out time.
+- The dashboard lists the next few bookings under **Coming up**.
+
+The app never refunds a fee by itself, and the law may limit what you can keep when somebody cancels. See [Can you keep the fee if they cancel?](docs/bookings.md#can-you-keep-the-fee-if-they-cancel)
+
+Updating: upload the new `repairs` folder as usual.
+
+If you change the code: there is one new file in `lib/`, `book.php`, and two in `assets/`, `times.js` and `calendar.js`.
+
 ## 1.3.0
 
 **Tax and invoices.** Both are off until an owner switches them on under **Settings**, **Invoices**, so nothing changes when you update. The new guide is [Tax and invoices](docs/invoices.md).

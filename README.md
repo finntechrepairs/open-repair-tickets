@@ -16,13 +16,14 @@ A free ticket system for people who repair phones, graphics cards, consoles, com
 - In English, Spanish, French, German or Arabic, for you and your customers
 - Logins for staff, with optional two-step login
 - **Tax and PDF invoices, if you need them:** your own rates, in your prices or on top, with numbered invoices, credit notes and a spreadsheet for your accounts
+- **Bookings, if you want them:** your opening hours, time to clear up after each one, a calendar, and your fee paid up front
 - **Extras you can switch on:** a dashboard of what needs attention and what each month came to, repairs assigned to people, and stock with low-stock warnings
 
 **For your customers**
 
 - A page where they enter their repair number and email address to see how it is going
 - Messages, photos, and buttons to approve or decline your quote
-- An optional form to request a repair
+- An optional form to request a repair, and to choose a time if you take bookings
 
 **Card payments, if you want them**
 
@@ -60,6 +61,7 @@ The [install guide](docs/install.md) goes through each step.
 | [Using it](docs/using.md) | Tickets, quotes, messages, the dashboard, stock, staff logins |
 | [Email](docs/email.md) | Getting emails to arrive |
 | [Tax and invoices](docs/invoices.md) | Your tax rates, PDF invoices, credit notes, the spreadsheet |
+| [Bookings](docs/bookings.md) | Opening hours, the calendar, a fee up front |
 | [Card payments](docs/stripe.md) | Connecting Stripe, testing, refunds |
 | [Making it yours](docs/customising.md) | Colours, stage names, the request form, changing the code |
 | [Privacy, security and backups](docs/privacy-and-security.md) | What is stored, what you are responsible for |

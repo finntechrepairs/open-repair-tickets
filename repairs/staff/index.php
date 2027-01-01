@@ -25,7 +25,7 @@ if (!$me) {
 }
 page(
     tr('Repair tickets') . ' | ' . $s['shop_name'],
-    ['common.js', 'staff.js', 'payments.js', 'invoices.js', 'shop.js', 'settings.js'],
+    ['common.js', 'times.js', 'staff.js', 'payments.js', 'invoices.js', 'calendar.js', 'shop.js', 'settings.js'],
     staff_boot($me),
     1,
 );

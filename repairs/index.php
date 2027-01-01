@@ -27,6 +27,19 @@ if ($api === 'photo') {
     }
     ort_tickets()->send($t, $f, !empty($_GET['thumb']));
 }
+if ($api === 'ics') {
+    $t = visit();
+    $b = $t ? ort_bookings()->get($t['id']) : null;
+    if (!$b || $b['until'] !== 0 || $b['lost']) {
+        http_response_code(404);
+        exit();
+    }
+    [$name, $type, $file] = book_file($t, $b);
+    header('Content-Type: ' . $type);
+    header('Content-Disposition: attachment; filename="' . $name . '"');
+    echo $file;
+    exit();
+}
 if ($api === 'invoice') {
     require_once __DIR__ . '/lib/pay.php';
     require_once __DIR__ . '/lib/invoices.php';
@@ -43,6 +56,10 @@ if ($api !== '') {
         if ($api === 'me') {
             $t = visit();
             reply($t ? customer_view($t) : ['view' => null]);
+        }
+        if ($api === 'times') {
+            $t = visit();
+            reply(['times' => $t && setting('book_on') ? ort_bookings()->times($t['id']) : []]);
         }
         if (method() !== 'POST') {
             throw new UserError(tr('Not found'), 404);
@@ -115,6 +132,45 @@ if ($api !== '') {
             mail_shop(tr('New message on repair {0}', $id), tr('The customer sent a message about {0}:', $id) . "\n\n$text");
             reply(customer_view($t));
         }
+        if ($api === 'book' || $api === 'unbook') {
+            require_once __DIR__ . '/lib/pay.php';
+            require_once __DIR__ . '/lib/invoices.php';
+            limit('book', $id, 12, 86400);
+            $was = ort_bookings()->get($id);
+            $was = $was && Bookings::holds($was) && $was['end'] > time() ? $was : null;
+            $url = '';
+            if ($api === 'unbook') {
+                if (!$was) {
+                    throw new UserError(tr('There is no booking to cancel. Please reload the page.'), 409);
+                }
+                if (!book_open($was)) {
+                    throw new UserError(tr('It is too late to change this online. Please send us a message instead.'), 409);
+                }
+                book_drop($id, $was);
+                $say = tr('Cancelled the booking for {0}', day_time($was['start']));
+                mail_booking($t, $was, 'cancelled');
+            } else {
+                $in = body();
+                ['booking' => $b, 'url' => $url] = book_for($t, $in['start'] ?? null, $in['fee'] ?? null);
+                $at = day_time($b['start']);
+                $held = $b['until'] > 0;
+                $say = $was ? tr('Moved the booking to {0}', $at) : tr('Booked {0}', $at);
+                $i = $held ? ort_payments()->get($id)['items'][$b['pid']] : null;
+                mail_booking(
+                    $t,
+                    $b,
+                    $held ? 'held' : ($was ? 'moved' : 'booked'),
+                    $url,
+                    $i ? money($i['amount'], $i['currency']) : '',
+                );
+                $say .= $held ? '. ' . tr('Waiting for the fee.') : '';
+            }
+            $t = $board->change($id, function (&$t) use ($say) {
+                Tickets::log($t, 'customer', $say, 'customer');
+            });
+            mail_shop(tr('Booking on repair {0}', $id), tr('The customer, about {0}:', $id) . "\n\n$say");
+            reply(customer_view($t) + ['pay' => $url]);
+        }
         if ($api === 'answer') {
             $in = body();
             $what = $in['what'] ?? '';
@@ -179,7 +235,7 @@ if ($api !== '') {
     });
 }
 
-$scripts = ['common.js', 'customer.js'];
+$scripts = ['common.js', 'times.js', 'customer.js'];
 if (turnstile_on()) {
     array_unshift($scripts, 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
 }
